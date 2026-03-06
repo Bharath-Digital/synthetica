@@ -180,6 +180,62 @@ export const TIER2_CITIES = [
   'chandigarh',
 ] as const;
 
+// Union Territories
+export const UNION_TERRITORIES = [
+  'andaman_nicobar',
+  'chandigarh_ut',
+  'dadra_nagar_haveli_daman_diu',
+  'jammu_kashmir',
+  'ladakh',
+  'lakshadweep',
+  'delhi_ut',
+  'puducherry',
+] as const;
+
+// Combined Indian Geos: 28 states + 8 UTs = 36
+export const INDIAN_GEOS = [
+  // 28 States
+  'andhra_pradesh',
+  'arunachal_pradesh',
+  'assam',
+  'bihar',
+  'chhattisgarh',
+  'goa',
+  'gujarat',
+  'haryana',
+  'himachal_pradesh',
+  'jharkhand',
+  'karnataka',
+  'kerala',
+  'madhya_pradesh',
+  'maharashtra',
+  'manipur',
+  'meghalaya',
+  'mizoram',
+  'nagaland',
+  'odisha',
+  'punjab',
+  'rajasthan',
+  'sikkim',
+  'tamil_nadu',
+  'telangana',
+  'tripura',
+  'uttar_pradesh',
+  'uttarakhand',
+  'west_bengal',
+  // 8 Union Territories
+  'andaman_nicobar',
+  'chandigarh_ut',
+  'dadra_nagar_haveli_daman_diu',
+  'delhi',
+  'jammu_kashmir',
+  'ladakh',
+  'lakshadweep',
+  'puducherry',
+] as const;
+
+export type IndianGeo = typeof INDIAN_GEOS[number];
+
 // ============================================
 // CISE Source Types
 // ============================================
@@ -221,6 +277,10 @@ export const NCCS_DESCRIPTIONS: Record<NCCSClass, string> = {
   E1: 'Rural Upper',
   E2: 'Rural Mass',
 };
+
+// NCCS Categories (9 tiers - A, B, C, D, E with sub-tiers merged for targeting)
+export const NCCS_CATEGORIES = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2', 'D', 'E'] as const;
+export type NCCSCategory = typeof NCCS_CATEGORIES[number];
 
 // ============================================
 // API Configuration

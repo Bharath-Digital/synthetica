@@ -1,31 +1,64 @@
+# Synthetica API - Cloudflare Worker Configuration
+# Hono-based API for Creative Strategy Intelligence Engine
+
 name = "synthetica-api"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Static environment variables
 [vars]
 API_VERSION = "v1"
 
-# D1 Database binding
+# D1 Database binding (operational data)
 [[d1_databases]]
-binding = "SYNTHETICA_DB"
-database_name = "synthetica-db"
-database_id = "YOUR_D1_DATABASE_ID"  # Replace after running: wrangler d1 create synthetica-db
+binding = "DB"
+database_name = "synthetica-d1"
+database_id = "YOUR_D1_DATABASE_ID"  # Set via: wrangler d1 create synthetica-d1
 
-# R2 Storage binding
+# R2 Storage binding (CISE packs, media assets)
 [[r2_buckets]]
-binding = "SYNTHETICA_ASSETS"
+binding = "ASSETS"
 bucket_name = "synthetica-assets"
 
-# Environment variables (set via wrangler secret)
-# NEON_URL - Neon PostgreSQL connection string
-# SUPABASE_JWT_SECRET - Supabase JWT verification secret
+# Secrets (set via wrangler secret put):
+# - NEON_DATABASE_URL: Neon PostgreSQL connection string (analytics)
+# - SUPABASE_URL: Supabase project URL
+# - SUPABASE_JWT_SECRET: Supabase JWT verification secret
+# - OPENAI_API_KEY: OpenAI API key for LLM operations
+# - ANTHROPIC_API_KEY: Anthropic API key for Claude
+# - GOOGLE_AI_KEY: Google AI API key
+# - YOUTUBE_API_KEY: YouTube Data API key
 
+# ============================================
+# Staging Environment
+# ============================================
+[env.staging]
+name = "synthetica-api-staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "synthetica-d1-staging"
+database_id = "YOUR_STAGING_D1_DATABASE_ID"
+
+[[env.staging.r2_buckets]]
+binding = "ASSETS"
+bucket_name = "synthetica-assets-staging"
+
+# ============================================
+# Production Environment
+# ============================================
 [env.production]
 name = "synthetica-api"
 routes = [
-  { pattern = "api.synthetica.bharathdigital.com", custom_domain = true }
+  { pattern = "api.synthetica.in/*", zone_name = "synthetica.in" }
 ]
 
-[env.staging]
-name = "synthetica-api-staging"
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "synthetica-d1"
+database_id = "YOUR_D1_DATABASE_ID"
+
+[[env.production.r2_buckets]]
+binding = "ASSETS"
+bucket_name = "synthetica-assets"
