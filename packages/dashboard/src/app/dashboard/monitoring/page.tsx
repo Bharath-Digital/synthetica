@@ -38,7 +38,7 @@ interface LLMUsage {
 
 interface ShadowStats {
   predictionsMade: number;
-  accuracy: number; // Spearman ρ
+  accuracy: number;
   calibrationStatus: 'calibrating' | 'calibrated' | 'needs_recalibration';
   lastCalibration: string;
 }
@@ -118,7 +118,6 @@ export default function MonitoringPage() {
     }
     setLastHealthCheck(new Date());
 
-    // Simulate service status updates
     setServices(prev => prev.map(s => ({
       ...s,
       latency: Math.max(10, (s.latency || 50) + Math.floor(Math.random() * 20) - 10),
@@ -149,25 +148,25 @@ export default function MonitoringPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold gradient-text">System Monitoring</h1>
-          <p className="text-text-secondary mt-2">
+          <h1 className="text-3xl font-display font-semibold text-gradient">System Monitoring</h1>
+          <p className="text-[color:var(--color-text-secondary)] mt-2">
             Real-time health status and performance metrics
           </p>
         </div>
         <div className="text-right">
           <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full ${
-            apiHealth === 'healthy' ? 'bg-emerald-500/10 text-emerald-400' :
-            apiHealth === 'degraded' ? 'bg-amber-500/10 text-amber-400' :
-            'bg-red-500/10 text-red-400'
+            apiHealth === 'healthy' ? 'bg-[color:var(--color-success-subtle)] text-[color:var(--color-success)]' :
+            apiHealth === 'degraded' ? 'bg-[color:var(--color-warning-subtle)] text-[color:var(--color-warning)]' :
+            'bg-[color:var(--color-error-subtle)] text-[color:var(--color-error)]'
           }`}>
             <span className={`w-2 h-2 rounded-full ${
-              apiHealth === 'healthy' ? 'bg-emerald-400' :
-              apiHealth === 'degraded' ? 'bg-amber-400' :
-              'bg-red-400'
+              apiHealth === 'healthy' ? 'bg-[color:var(--color-success)]' :
+              apiHealth === 'degraded' ? 'bg-[color:var(--color-warning)]' :
+              'bg-[color:var(--color-error)]'
             } animate-pulse`} />
-            API {apiHealth === 'healthy' ? 'Healthy' : apiHealth === 'degraded' ? 'Degraded' : 'Down'}
+            <span className="font-medium">API {apiHealth === 'healthy' ? 'Healthy' : apiHealth === 'degraded' ? 'Degraded' : 'Down'}</span>
           </div>
-          <p className="text-text-muted text-xs mt-1">
+          <p className="text-[color:var(--color-text-muted)] text-xs mt-1">
             Last check: {lastHealthCheck.toLocaleTimeString()}
           </p>
         </div>
@@ -175,24 +174,24 @@ export default function MonitoringPage() {
 
       {/* Service Status Grid */}
       <div>
-        <h2 className="text-xl font-semibold mb-4">Service Status</h2>
+        <h2 className="text-xl font-display font-semibold text-[color:var(--color-text-primary)] mb-4">Service Status</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {services.map(service => (
             <div
               key={service.name}
-              className="card p-4 flex items-center justify-between"
+              className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-4 flex items-center justify-between hover:border-[color:var(--color-border)] transition-colors duration-200"
             >
               <div>
-                <h3 className="font-medium text-text-primary">{service.name}</h3>
-                <p className="text-text-muted text-sm">
+                <h3 className="font-medium text-[color:var(--color-text-primary)]">{service.name}</h3>
+                <p className="text-[color:var(--color-text-muted)] text-sm tabular-nums">
                   {service.latency ? `${service.latency}ms` : 'N/A'}
                 </p>
               </div>
               <span className={`w-3 h-3 rounded-full ${
-                service.status === 'healthy' ? 'bg-emerald-400' :
-                service.status === 'degraded' ? 'bg-amber-400' :
-                service.status === 'down' ? 'bg-red-400' :
-                'bg-gray-400'
+                service.status === 'healthy' ? 'bg-[color:var(--color-success)]' :
+                service.status === 'degraded' ? 'bg-[color:var(--color-warning)]' :
+                service.status === 'down' ? 'bg-[color:var(--color-error)]' :
+                'bg-[color:var(--color-text-muted)]'
               }`} />
             </div>
           ))}
@@ -202,18 +201,18 @@ export default function MonitoringPage() {
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Request Volume Chart */}
-        <div className="card">
-          <h2 className="text-lg font-semibold mb-4">Request Volume (Last 24h)</h2>
+        <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6">
+          <h2 className="text-lg font-display font-semibold text-[color:var(--color-text-primary)] mb-4">Request Volume (Last 24h)</h2>
           <div className="h-48 flex items-end gap-1">
             {requestData.map((d, i) => (
               <div key={i} className="flex-1 flex flex-col items-center">
                 <div
-                  className="w-full bg-primary/60 rounded-t hover:bg-primary transition-colors"
+                  className="w-full bg-[color:var(--color-primary)]/60 rounded-t hover:bg-[color:var(--color-primary)] transition-colors duration-200"
                   style={{ height: `${(d.requests / maxRequests) * 100}%` }}
                   title={`${d.requests} requests`}
                 />
                 {i % 4 === 0 && (
-                  <span className="text-xs text-text-muted mt-1">{d.hour}:00</span>
+                  <span className="text-xs text-[color:var(--color-text-muted)] mt-1 tabular-nums">{d.hour}:00</span>
                 )}
               </div>
             ))}
@@ -221,24 +220,24 @@ export default function MonitoringPage() {
         </div>
 
         {/* Error Rate Chart */}
-        <div className="card">
-          <h2 className="text-lg font-semibold mb-4">Error Rate (Last 24h)</h2>
+        <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6">
+          <h2 className="text-lg font-display font-semibold text-[color:var(--color-text-primary)] mb-4">Error Rate (Last 24h)</h2>
           <div className="h-48 flex items-end gap-1">
             {requestData.map((d, i) => {
               const errorRate = d.requests > 0 ? (d.errors / d.requests) * 100 : 0;
               return (
                 <div key={i} className="flex-1 flex flex-col items-center">
                   <div
-                    className={`w-full rounded-t ${
-                      errorRate > 10 ? 'bg-red-500/60 hover:bg-red-500' :
-                      errorRate > 5 ? 'bg-amber-500/60 hover:bg-amber-500' :
-                      'bg-emerald-500/60 hover:bg-emerald-500'
-                    } transition-colors`}
+                    className={`w-full rounded-t transition-colors duration-200 ${
+                      errorRate > 10 ? 'bg-[color:var(--color-error)]/60 hover:bg-[color:var(--color-error)]' :
+                      errorRate > 5 ? 'bg-[color:var(--color-warning)]/60 hover:bg-[color:var(--color-warning)]' :
+                      'bg-[color:var(--color-success)]/60 hover:bg-[color:var(--color-success)]'
+                    }`}
                     style={{ height: `${Math.max(errorRate * 5, 2)}%` }}
                     title={`${errorRate.toFixed(1)}% error rate`}
                   />
                   {i % 4 === 0 && (
-                    <span className="text-xs text-text-muted mt-1">{d.hour}:00</span>
+                    <span className="text-xs text-[color:var(--color-text-muted)] mt-1 tabular-nums">{d.hour}:00</span>
                   )}
                 </div>
               );
@@ -248,45 +247,45 @@ export default function MonitoringPage() {
       </div>
 
       {/* Slow Requests */}
-      <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Slow Requests (&gt;2s)</h2>
+      <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6">
+        <h2 className="text-lg font-display font-semibold text-[color:var(--color-text-primary)] mb-4">Slow Requests (&gt;2s)</h2>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr className="border-b border-border">
-                <th className="text-left py-3 px-4 text-text-secondary font-medium">Endpoint</th>
-                <th className="text-left py-3 px-4 text-text-secondary font-medium">Method</th>
-                <th className="text-left py-3 px-4 text-text-secondary font-medium">Duration</th>
-                <th className="text-left py-3 px-4 text-text-secondary font-medium">Status</th>
-                <th className="text-left py-3 px-4 text-text-secondary font-medium">Time</th>
+              <tr className="border-b border-[color:var(--color-border)]">
+                <th className="text-left py-3 px-4 text-[color:var(--color-text-secondary)] font-medium text-sm">Endpoint</th>
+                <th className="text-left py-3 px-4 text-[color:var(--color-text-secondary)] font-medium text-sm">Method</th>
+                <th className="text-left py-3 px-4 text-[color:var(--color-text-secondary)] font-medium text-sm">Duration</th>
+                <th className="text-left py-3 px-4 text-[color:var(--color-text-secondary)] font-medium text-sm">Status</th>
+                <th className="text-left py-3 px-4 text-[color:var(--color-text-secondary)] font-medium text-sm">Time</th>
               </tr>
             </thead>
             <tbody>
               {slowRequests.map(req => (
-                <tr key={req.id} className="border-b border-border/50 hover:bg-card-hover">
-                  <td className="py-3 px-4 font-mono text-sm">{req.endpoint}</td>
+                <tr key={req.id} className="border-b border-[color:var(--color-border-subtle)] hover:bg-[color:var(--color-surface-hover)] transition-colors duration-150">
+                  <td className="py-3 px-4 font-mono text-sm text-[color:var(--color-text-primary)]">{req.endpoint}</td>
                   <td className="py-3 px-4">
                     <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      req.method === 'GET' ? 'bg-blue-500/10 text-blue-400' :
-                      req.method === 'POST' ? 'bg-emerald-500/10 text-emerald-400' :
-                      'bg-amber-500/10 text-amber-400'
+                      req.method === 'GET' ? 'bg-[color:var(--color-secondary)]/10 text-[color:var(--color-secondary)]' :
+                      req.method === 'POST' ? 'bg-[color:var(--color-success-subtle)] text-[color:var(--color-success)]' :
+                      'bg-[color:var(--color-warning-subtle)] text-[color:var(--color-warning)]'
                     }`}>
                       {req.method}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-amber-400 font-medium">
+                  <td className="py-3 px-4 text-[color:var(--color-warning)] font-medium tabular-nums">
                     {formatDuration(req.duration)}
                   </td>
                   <td className="py-3 px-4">
-                    <span className={`px-2 py-1 rounded text-xs ${
-                      req.statusCode < 300 ? 'bg-emerald-500/10 text-emerald-400' :
-                      req.statusCode < 500 ? 'bg-amber-500/10 text-amber-400' :
-                      'bg-red-500/10 text-red-400'
+                    <span className={`px-2 py-1 rounded text-xs font-medium ${
+                      req.statusCode < 300 ? 'bg-[color:var(--color-success-subtle)] text-[color:var(--color-success)]' :
+                      req.statusCode < 500 ? 'bg-[color:var(--color-warning-subtle)] text-[color:var(--color-warning)]' :
+                      'bg-[color:var(--color-error-subtle)] text-[color:var(--color-error)]'
                     }`}>
                       {req.statusCode}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-text-secondary text-sm">
+                  <td className="py-3 px-4 text-[color:var(--color-text-secondary)] text-sm tabular-nums">
                     {formatTimestamp(req.timestamp)}
                   </td>
                 </tr>
@@ -297,41 +296,41 @@ export default function MonitoringPage() {
       </div>
 
       {/* CISE Jobs */}
-      <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Active CISE Jobs</h2>
+      <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6">
+        <h2 className="text-lg font-display font-semibold text-[color:var(--color-text-primary)] mb-4">Active CISE Jobs</h2>
         <div className="space-y-4">
           {ciseJobs.map(job => (
-            <div key={job.id} className="p-4 bg-background rounded-lg border border-border">
-              <div className="flex items-center justify-between mb-2">
+            <div key={job.id} className="p-4 bg-[color:var(--color-surface-2)] rounded-xl border border-[color:var(--color-border-subtle)]">
+              <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-3">
-                  <span className="font-mono text-sm text-text-muted">{job.id}</span>
-                  <span className="px-2 py-1 bg-primary/10 text-primary rounded text-sm">
+                  <span className="font-mono text-sm text-[color:var(--color-text-muted)]">{job.id}</span>
+                  <span className="badge badge-primary">
                     {job.category}
                   </span>
-                  <span className={`px-2 py-1 rounded text-xs ${
-                    job.status === 'running' ? 'bg-blue-500/10 text-blue-400' :
-                    job.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' :
-                    job.status === 'queued' ? 'bg-amber-500/10 text-amber-400' :
-                    'bg-red-500/10 text-red-400'
+                  <span className={`px-2 py-1 rounded text-xs font-medium ${
+                    job.status === 'running' ? 'bg-[color:var(--color-secondary)]/10 text-[color:var(--color-secondary)]' :
+                    job.status === 'completed' ? 'bg-[color:var(--color-success-subtle)] text-[color:var(--color-success)]' :
+                    job.status === 'queued' ? 'bg-[color:var(--color-warning-subtle)] text-[color:var(--color-warning)]' :
+                    'bg-[color:var(--color-error-subtle)] text-[color:var(--color-error)]'
                   }`}>
                     {job.status}
                   </span>
                 </div>
-                <span className="text-text-secondary text-sm">
+                <span className="text-[color:var(--color-text-secondary)] text-sm tabular-nums">
                   {job.sourcesScraped} sources
                 </span>
               </div>
-              <div className="w-full bg-border rounded-full h-2">
+              <div className="w-full bg-[color:var(--color-border)] rounded-full h-2">
                 <div
                   className={`h-2 rounded-full transition-all duration-500 ${
-                    job.status === 'completed' ? 'bg-emerald-500' :
-                    job.status === 'failed' ? 'bg-red-500' :
-                    'bg-primary'
+                    job.status === 'completed' ? 'bg-[color:var(--color-success)]' :
+                    job.status === 'failed' ? 'bg-[color:var(--color-error)]' :
+                    'bg-[color:var(--color-primary)]'
                   }`}
                   style={{ width: `${job.progress}%` }}
                 />
               </div>
-              <p className="text-text-muted text-xs mt-2">
+              <p className="text-[color:var(--color-text-muted)] text-xs mt-2">
                 Started: {new Date(job.startedAt).toLocaleString('en-IN')}
               </p>
             </div>
@@ -340,33 +339,33 @@ export default function MonitoringPage() {
       </div>
 
       {/* LLM Cost Tracker */}
-      <div className="card">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">LLM Cost Tracker</h2>
-          <span className="text-2xl font-bold text-primary">
+      <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-lg font-display font-semibold text-[color:var(--color-text-primary)]">LLM Cost Tracker</h2>
+          <span className="text-2xl font-display font-bold text-[color:var(--color-primary)]">
             ${totalCost.toFixed(2)}
-            <span className="text-sm text-text-muted font-normal ml-1">today</span>
+            <span className="text-sm text-[color:var(--color-text-muted)] font-normal ml-1">today</span>
           </span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {llmUsage.map(usage => (
-            <div key={usage.model} className="p-4 bg-background rounded-lg border border-border">
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-medium">{usage.model}</span>
-                <span className="text-xs text-text-muted">{usage.provider}</span>
+            <div key={usage.model} className="p-4 bg-[color:var(--color-surface-2)] rounded-xl border border-[color:var(--color-border-subtle)]">
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-medium text-[color:var(--color-text-primary)]">{usage.model}</span>
+                <span className="text-xs text-[color:var(--color-text-muted)]">{usage.provider}</span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div>
-                  <p className="text-lg font-semibold text-text-primary">{usage.callsToday.toLocaleString()}</p>
-                  <p className="text-xs text-text-muted">Calls</p>
+                  <p className="text-lg font-semibold text-[color:var(--color-text-primary)] tabular-nums">{usage.callsToday.toLocaleString()}</p>
+                  <p className="text-xs text-[color:var(--color-text-muted)]">Calls</p>
                 </div>
                 <div>
-                  <p className="text-lg font-semibold text-text-primary">{(usage.tokensUsed / 1000000).toFixed(2)}M</p>
-                  <p className="text-xs text-text-muted">Tokens</p>
+                  <p className="text-lg font-semibold text-[color:var(--color-text-primary)] tabular-nums">{(usage.tokensUsed / 1000000).toFixed(2)}M</p>
+                  <p className="text-xs text-[color:var(--color-text-muted)]">Tokens</p>
                 </div>
                 <div>
-                  <p className="text-lg font-semibold text-primary">${usage.estimatedCost.toFixed(2)}</p>
-                  <p className="text-xs text-text-muted">Cost</p>
+                  <p className="text-lg font-semibold text-[color:var(--color-primary)] tabular-nums">${usage.estimatedCost.toFixed(2)}</p>
+                  <p className="text-xs text-[color:var(--color-text-muted)]">Cost</p>
                 </div>
               </div>
             </div>
@@ -375,22 +374,22 @@ export default function MonitoringPage() {
       </div>
 
       {/* Shadow Mode Stats */}
-      <div className="card">
-        <h2 className="text-lg font-semibold mb-4">Shadow Mode Stats</h2>
+      <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6">
+        <h2 className="text-lg font-display font-semibold text-[color:var(--color-text-primary)] mb-4">Shadow Mode Stats</h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="p-4 bg-background rounded-lg border border-border text-center">
-            <p className="text-3xl font-bold text-text-primary">{shadowStats.predictionsMade.toLocaleString()}</p>
-            <p className="text-text-muted text-sm mt-1">Predictions Made</p>
+          <div className="p-4 bg-[color:var(--color-surface-2)] rounded-xl border border-[color:var(--color-border-subtle)] text-center">
+            <p className="text-3xl font-display font-bold text-[color:var(--color-text-primary)] tabular-nums">{shadowStats.predictionsMade.toLocaleString()}</p>
+            <p className="text-[color:var(--color-text-muted)] text-sm mt-1">Predictions Made</p>
           </div>
-          <div className="p-4 bg-background rounded-lg border border-border text-center">
-            <p className="text-3xl font-bold text-primary">ρ = {shadowStats.accuracy.toFixed(2)}</p>
-            <p className="text-text-muted text-sm mt-1">Spearman Correlation</p>
+          <div className="p-4 bg-[color:var(--color-surface-2)] rounded-xl border border-[color:var(--color-border-subtle)] text-center">
+            <p className="text-3xl font-display font-bold text-[color:var(--color-primary)]">ρ = {shadowStats.accuracy.toFixed(2)}</p>
+            <p className="text-[color:var(--color-text-muted)] text-sm mt-1">Spearman Correlation</p>
           </div>
-          <div className="p-4 bg-background rounded-lg border border-border text-center">
-            <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full ${
-              shadowStats.calibrationStatus === 'calibrated' ? 'bg-emerald-500/10 text-emerald-400' :
-              shadowStats.calibrationStatus === 'calibrating' ? 'bg-blue-500/10 text-blue-400' :
-              'bg-amber-500/10 text-amber-400'
+          <div className="p-4 bg-[color:var(--color-surface-2)] rounded-xl border border-[color:var(--color-border-subtle)] text-center">
+            <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium ${
+              shadowStats.calibrationStatus === 'calibrated' ? 'bg-[color:var(--color-success-subtle)] text-[color:var(--color-success)]' :
+              shadowStats.calibrationStatus === 'calibrating' ? 'bg-[color:var(--color-secondary)]/10 text-[color:var(--color-secondary)]' :
+              'bg-[color:var(--color-warning-subtle)] text-[color:var(--color-warning)]'
             }`}>
               {shadowStats.calibrationStatus === 'calibrated' && (
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -399,13 +398,13 @@ export default function MonitoringPage() {
               )}
               {shadowStats.calibrationStatus.replace('_', ' ')}
             </span>
-            <p className="text-text-muted text-sm mt-2">Calibration Status</p>
+            <p className="text-[color:var(--color-text-muted)] text-sm mt-2">Calibration Status</p>
           </div>
-          <div className="p-4 bg-background rounded-lg border border-border text-center">
-            <p className="text-lg font-medium text-text-primary">
+          <div className="p-4 bg-[color:var(--color-surface-2)] rounded-xl border border-[color:var(--color-border-subtle)] text-center">
+            <p className="text-lg font-medium text-[color:var(--color-text-primary)]">
               {new Date(shadowStats.lastCalibration).toLocaleDateString('en-IN')}
             </p>
-            <p className="text-text-muted text-sm mt-1">Last Calibration</p>
+            <p className="text-[color:var(--color-text-muted)] text-sm mt-1">Last Calibration</p>
           </div>
         </div>
       </div>

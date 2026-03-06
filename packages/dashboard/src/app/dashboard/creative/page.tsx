@@ -203,15 +203,15 @@ function TabNavigation({
   onTabChange: (tab: TabId) => void;
 }) {
   return (
-    <div className="flex gap-1 bg-gray-900 p-1 rounded-lg">
+    <div className="flex gap-1 bg-[color:var(--color-surface-0)] p-1 rounded-lg">
       {TABS.map((tab) => (
         <button
           key={tab.id}
           onClick={() => onTabChange(tab.id)}
           className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${
             activeTab === tab.id
-              ? 'bg-purple-600 text-white'
-              : 'text-zinc-400 hover:text-white hover:bg-gray-800'
+              ? 'bg-[color:var(--color-accent)] text-[color:var(--color-text-primary)]'
+              : 'text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)] hover:bg-[color:var(--color-surface-1)]'
           }`}
         >
           <span>{tab.icon}</span>
@@ -231,11 +231,11 @@ function LanguageToggle({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="text-sm text-zinc-500">Language:</span>
+      <span className="text-sm text-[color:var(--color-text-muted)]">Language:</span>
       <select
         value={selectedLanguage}
         onChange={(e) => onLanguageChange(e.target.value as Language)}
-        className="bg-gray-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:border-purple-500 focus:outline-none"
+        className="bg-[color:var(--color-surface-0)] border border-[color:var(--color-border)] rounded-lg px-3 py-2 text-sm text-[color:var(--color-text-primary)] focus:border-[color:var(--color-accent)] focus:outline-none"
       >
         {LANGUAGES.map((lang) => (
           <option key={lang.code} value={lang.code}>
@@ -257,8 +257,8 @@ function FestivalAdapter({
   onAdapt: () => void;
 }) {
   return (
-    <div className="bg-gray-900 rounded-xl border border-zinc-700 p-4">
-      <h3 className="font-semibold text-white mb-3 flex items-center gap-2">
+    <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-4">
+      <h3 className="font-semibold text-[color:var(--color-text-primary)] mb-3 flex items-center gap-2">
         <span>🎉</span>
         Festival Adapter
       </h3>
@@ -271,8 +271,8 @@ function FestivalAdapter({
             }
             className={`px-3 py-1.5 rounded-full text-sm transition-all ${
               selectedFestival === festival.id
-                ? 'bg-purple-600 text-white'
-                : 'bg-gray-800 text-zinc-400 hover:bg-gray-700 hover:text-white'
+                ? 'bg-[color:var(--color-accent)] text-[color:var(--color-text-primary)]'
+                : 'bg-[color:var(--color-surface-1)] text-[color:var(--color-text-muted)] hover:bg-[color:var(--color-surface-2)] hover:text-[color:var(--color-text-primary)]'
             }`}
           >
             <span className="mr-1">{festival.emoji}</span>
@@ -286,14 +286,14 @@ function FestivalAdapter({
             {FESTIVALS.find((f) => f.id === selectedFestival)?.colors.map((color, i) => (
               <div
                 key={i}
-                className="w-6 h-6 rounded-full border border-zinc-600"
+                className="w-6 h-6 rounded-full border border-[color:var(--color-border-strong)]"
                 style={{ backgroundColor: color }}
               />
             ))}
           </div>
           <button
             onClick={onAdapt}
-            className="px-4 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
+            className="px-4 py-2 bg-gradient-to-r from-amber-600 to-orange-500 text-[color:var(--color-text-primary)] rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
           >
             Adapt Creative
           </button>
@@ -316,23 +316,23 @@ function VariantCard({
 }) {
   const getScoreColor = (score: number) => {
     if (score >= 85) return 'text-emerald-400 bg-emerald-500/20';
-    if (score >= 70) return 'text-amber-400 bg-amber-500/20';
-    return 'text-red-400 bg-red-500/20';
+    if (score >= 70) return 'text-[color:var(--color-accent)] bg-[color:var(--color-accent)]/20';
+    return 'text-[color:var(--color-error)] bg-[color:var(--color-error)]/20';
   };
 
   return (
     <div
       onClick={onSelect}
-      className={`bg-gray-900 rounded-xl border cursor-pointer transition-all ${
+      className={`bg-[color:var(--color-surface-0)] rounded-xl border cursor-pointer transition-all ${
         isSelected
-          ? 'border-purple-500 ring-2 ring-purple-500/20'
-          : 'border-zinc-700 hover:border-zinc-600'
+          ? 'border-[color:var(--color-accent)] ring-2 ring-[color:var(--color-accent)]/20'
+          : 'border-[color:var(--color-border)] hover:border-[color:var(--color-border-strong)]'
       }`}
     >
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-zinc-700">
+      <div className="flex items-center justify-between p-4 border-b border-[color:var(--color-border)]">
         <div className="flex items-center gap-3">
-          <span className="text-lg font-bold text-white">{variant.label}</span>
+          <span className="text-lg font-bold text-[color:var(--color-text-primary)]">{variant.label}</span>
           <span
             className={`px-2 py-0.5 rounded text-xs font-bold ${getScoreColor(variant.score)}`}
           >
@@ -340,12 +340,12 @@ function VariantCard({
           </span>
         </div>
         <div className="flex gap-2">
-          <button className="p-2 text-zinc-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+          <button className="p-2 text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)] hover:bg-[color:var(--color-surface-1)] rounded-lg transition-colors">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
             </svg>
           </button>
-          <button className="p-2 text-zinc-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+          <button className="p-2 text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)] hover:bg-[color:var(--color-surface-1)] rounded-lg transition-colors">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
@@ -358,31 +358,31 @@ function VariantCard({
         {activeTab === 'copy' && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs text-zinc-500 uppercase tracking-wide">Headline</label>
-              <p className="text-white font-semibold mt-1">{variant.copy.headline}</p>
+              <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Headline</label>
+              <p className="text-[color:var(--color-text-primary)] font-semibold mt-1">{variant.copy.headline}</p>
             </div>
             <div>
-              <label className="text-xs text-zinc-500 uppercase tracking-wide">Body Copy</label>
-              <p className="text-zinc-300 text-sm mt-1 leading-relaxed">{variant.copy.body}</p>
+              <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Body Copy</label>
+              <p className="text-[color:var(--color-text-secondary)] text-sm mt-1 leading-relaxed">{variant.copy.body}</p>
             </div>
             <div>
-              <label className="text-xs text-zinc-500 uppercase tracking-wide">CTA</label>
-              <p className="text-purple-400 font-medium mt-1">{variant.copy.cta}</p>
+              <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">CTA</label>
+              <p className="text-[color:var(--color-accent)] font-medium mt-1">{variant.copy.cta}</p>
             </div>
           </div>
         )}
 
         {activeTab === 'image' && (
           <div>
-            <label className="text-xs text-zinc-500 uppercase tracking-wide">Image Generation Prompt</label>
-            <div className="mt-2 p-3 bg-gray-800 rounded-lg">
-              <p className="text-zinc-300 text-sm leading-relaxed font-mono">{variant.imagePrompt}</p>
+            <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Image Generation Prompt</label>
+            <div className="mt-2 p-3 bg-[color:var(--color-surface-1)] rounded-lg">
+              <p className="text-[color:var(--color-text-secondary)] text-sm leading-relaxed font-mono">{variant.imagePrompt}</p>
             </div>
             <div className="mt-3 flex gap-2">
-              <button className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 transition-colors">
+              <button className="px-3 py-1.5 bg-[color:var(--color-accent)] text-[color:var(--color-text-primary)] text-xs rounded-lg hover:bg-[color:var(--color-accent-hover)] transition-colors">
                 Generate with DALL-E
               </button>
-              <button className="px-3 py-1.5 bg-gray-700 text-white text-xs rounded-lg hover:bg-gray-600 transition-colors">
+              <button className="px-3 py-1.5 bg-[color:var(--color-surface-2)] text-[color:var(--color-text-primary)] text-xs rounded-lg hover:bg-[color:var(--color-surface-hover)] transition-colors">
                 Generate with Midjourney
               </button>
             </div>
@@ -391,17 +391,17 @@ function VariantCard({
 
         {activeTab === 'video' && (
           <div>
-            <label className="text-xs text-zinc-500 uppercase tracking-wide">Video Script (25s)</label>
-            <div className="mt-2 p-3 bg-gray-800 rounded-lg max-h-64 overflow-y-auto">
-              <pre className="text-zinc-300 text-xs leading-relaxed whitespace-pre-wrap font-mono">
+            <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Video Script (25s)</label>
+            <div className="mt-2 p-3 bg-[color:var(--color-surface-1)] rounded-lg max-h-64 overflow-y-auto">
+              <pre className="text-[color:var(--color-text-secondary)] text-xs leading-relaxed whitespace-pre-wrap font-mono">
                 {variant.videoScript}
               </pre>
             </div>
             <div className="mt-3 flex gap-2">
-              <button className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 transition-colors">
+              <button className="px-3 py-1.5 bg-[color:var(--color-accent)] text-[color:var(--color-text-primary)] text-xs rounded-lg hover:bg-[color:var(--color-accent-hover)] transition-colors">
                 Export to Storyboard
               </button>
-              <button className="px-3 py-1.5 bg-gray-700 text-white text-xs rounded-lg hover:bg-gray-600 transition-colors">
+              <button className="px-3 py-1.5 bg-[color:var(--color-surface-2)] text-[color:var(--color-text-primary)] text-xs rounded-lg hover:bg-[color:var(--color-surface-hover)] transition-colors">
                 Generate with Runway
               </button>
             </div>
@@ -413,27 +413,27 @@ function VariantCard({
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-pink-500">📸</span>
-                <label className="text-xs text-zinc-500 uppercase tracking-wide">Instagram</label>
+                <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Instagram</label>
               </div>
-              <p className="text-zinc-300 text-sm leading-relaxed bg-gray-800 p-3 rounded-lg">
+              <p className="text-[color:var(--color-text-secondary)] text-sm leading-relaxed bg-[color:var(--color-surface-1)] p-3 rounded-lg">
                 {variant.socialCaptions.instagram}
               </p>
             </div>
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-blue-500">📘</span>
-                <label className="text-xs text-zinc-500 uppercase tracking-wide">Facebook</label>
+                <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Facebook</label>
               </div>
-              <p className="text-zinc-300 text-sm leading-relaxed bg-gray-800 p-3 rounded-lg">
+              <p className="text-[color:var(--color-text-secondary)] text-sm leading-relaxed bg-[color:var(--color-surface-1)] p-3 rounded-lg">
                 {variant.socialCaptions.facebook}
               </p>
             </div>
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-sky-400">🐦</span>
-                <label className="text-xs text-zinc-500 uppercase tracking-wide">Twitter/X</label>
+                <label className="text-xs text-[color:var(--color-text-muted)] uppercase tracking-wide">Twitter/X</label>
               </div>
-              <p className="text-zinc-300 text-sm leading-relaxed bg-gray-800 p-3 rounded-lg">
+              <p className="text-[color:var(--color-text-secondary)] text-sm leading-relaxed bg-[color:var(--color-surface-1)] p-3 rounded-lg">
                 {variant.socialCaptions.twitter}
               </p>
             </div>
@@ -455,64 +455,64 @@ function ComparisonView({
 
   if (selectedVariants.length < 2) {
     return (
-      <div className="bg-gray-900 rounded-xl border border-zinc-700 p-8 text-center">
-        <p className="text-zinc-500">Select 2 or more variants to compare</p>
+      <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-8 text-center">
+        <p className="text-[color:var(--color-text-muted)]">Select 2 or more variants to compare</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-gray-900 rounded-xl border border-zinc-700 overflow-hidden">
-      <div className="p-4 border-b border-zinc-700">
-        <h3 className="font-semibold text-white">Side-by-Side Comparison</h3>
+    <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] overflow-hidden">
+      <div className="p-4 border-b border-[color:var(--color-border)]">
+        <h3 className="font-semibold text-[color:var(--color-text-primary)]">Side-by-Side Comparison</h3>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-zinc-700">
-              <th className="p-3 text-left text-zinc-500 font-medium">Metric</th>
+            <tr className="border-b border-[color:var(--color-border)]">
+              <th className="p-3 text-left text-[color:var(--color-text-muted)] font-medium">Metric</th>
               {selectedVariants.map((v) => (
-                <th key={v.id} className="p-3 text-left text-white font-semibold">
+                <th key={v.id} className="p-3 text-left text-[color:var(--color-text-primary)] font-semibold">
                   {v.label}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            <tr className="border-b border-zinc-800">
-              <td className="p-3 text-zinc-400">Composite Score</td>
+            <tr className="border-b border-[color:var(--color-border-subtle)]">
+              <td className="p-3 text-[color:var(--color-text-muted)]">Composite Score</td>
               {selectedVariants.map((v) => (
                 <td key={v.id} className="p-3">
                   <span className={`px-2 py-0.5 rounded text-xs font-bold ${
                     v.score >= 85 ? 'text-emerald-400 bg-emerald-500/20' :
-                    v.score >= 70 ? 'text-amber-400 bg-amber-500/20' :
-                    'text-red-400 bg-red-500/20'
+                    v.score >= 70 ? 'text-[color:var(--color-accent)] bg-[color:var(--color-accent)]/20' :
+                    'text-[color:var(--color-error)] bg-[color:var(--color-error)]/20'
                   }`}>
                     {v.score}
                   </span>
                 </td>
               ))}
             </tr>
-            <tr className="border-b border-zinc-800">
-              <td className="p-3 text-zinc-400">Headline Length</td>
+            <tr className="border-b border-[color:var(--color-border-subtle)]">
+              <td className="p-3 text-[color:var(--color-text-muted)]">Headline Length</td>
               {selectedVariants.map((v) => (
-                <td key={v.id} className="p-3 text-zinc-300">
+                <td key={v.id} className="p-3 text-[color:var(--color-text-secondary)]">
                   {v.copy.headline.length} chars
                 </td>
               ))}
             </tr>
-            <tr className="border-b border-zinc-800">
-              <td className="p-3 text-zinc-400">Body Length</td>
+            <tr className="border-b border-[color:var(--color-border-subtle)]">
+              <td className="p-3 text-[color:var(--color-text-muted)]">Body Length</td>
               {selectedVariants.map((v) => (
-                <td key={v.id} className="p-3 text-zinc-300">
+                <td key={v.id} className="p-3 text-[color:var(--color-text-secondary)]">
                   {v.copy.body.length} chars
                 </td>
               ))}
             </tr>
             <tr>
-              <td className="p-3 text-zinc-400">Tone</td>
+              <td className="p-3 text-[color:var(--color-text-muted)]">Tone</td>
               {selectedVariants.map((v, i) => (
-                <td key={v.id} className="p-3 text-zinc-300">
+                <td key={v.id} className="p-3 text-[color:var(--color-text-secondary)]">
                   {i === 0 ? 'Warm & Traditional' : i === 1 ? 'Scientific & Professional' : 'Relatable & Humorous'}
                 </td>
               ))}
@@ -533,8 +533,8 @@ function GenerationControls() {
   };
 
   return (
-    <div className="bg-gray-900 rounded-xl border border-zinc-700 p-4">
-      <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+    <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-4">
+      <h3 className="font-semibold text-[color:var(--color-text-primary)] mb-4 flex items-center gap-2">
         <span>⚡</span>
         Quick Actions
       </h3>
@@ -542,7 +542,7 @@ function GenerationControls() {
         <button
           onClick={handleGenerate}
           disabled={generating}
-          className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
+          className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-amber-600 to-orange-500 text-[color:var(--color-text-primary)] rounded-lg font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
         >
           {generating ? (
             <>
@@ -559,15 +559,15 @@ function GenerationControls() {
             </>
           )}
         </button>
-        <button className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-800 text-white rounded-lg font-medium hover:bg-gray-700 transition-colors">
+        <button className="flex items-center justify-center gap-2 px-4 py-3 bg-[color:var(--color-surface-1)] text-[color:var(--color-text-primary)] rounded-lg font-medium hover:bg-[color:var(--color-surface-2)] transition-colors">
           <span>📊</span>
           A/B Test
         </button>
-        <button className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-800 text-white rounded-lg font-medium hover:bg-gray-700 transition-colors">
+        <button className="flex items-center justify-center gap-2 px-4 py-3 bg-[color:var(--color-surface-1)] text-[color:var(--color-text-primary)] rounded-lg font-medium hover:bg-[color:var(--color-surface-2)] transition-colors">
           <span>💾</span>
           Save Set
         </button>
-        <button className="flex items-center justify-center gap-2 px-4 py-3 bg-gray-800 text-white rounded-lg font-medium hover:bg-gray-700 transition-colors">
+        <button className="flex items-center justify-center gap-2 px-4 py-3 bg-[color:var(--color-surface-1)] text-[color:var(--color-text-primary)] rounded-lg font-medium hover:bg-[color:var(--color-surface-2)] transition-colors">
           <span>📤</span>
           Export All
         </button>
@@ -604,14 +604,14 @@ export default function CreativeStudioPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 p-6">
+    <div className="min-h-screen bg-[color:var(--color-surface-0)] p-6">
       {/* Header */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
+          <h1 className="text-2xl font-bold bg-gradient-to-r from-amber-400 to-orange-400 bg-clip-text text-transparent">
             Creative Studio
           </h1>
-          <p className="text-sm text-zinc-500 mt-1">
+          <p className="text-sm text-[color:var(--color-text-muted)] mt-1">
             Generate and compare A/B variants • Adapt for festivals • Multi-language support
           </p>
         </div>
@@ -624,8 +624,8 @@ export default function CreativeStudioPage() {
             onClick={() => setShowComparison(!showComparison)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
               showComparison
-                ? 'bg-purple-600 text-white'
-                : 'bg-gray-800 text-zinc-400 hover:text-white'
+                ? 'bg-[color:var(--color-accent)] text-[color:var(--color-text-primary)]'
+                : 'bg-[color:var(--color-surface-1)] text-[color:var(--color-text-muted)] hover:text-[color:var(--color-text-primary)]'
             }`}
           >
             {showComparison ? '📊 Hide Comparison' : '📊 Compare'}
@@ -674,63 +674,63 @@ export default function CreativeStudioPage() {
           <GenerationControls />
 
           {/* Brand Voice Summary */}
-          <div className="bg-gray-900 rounded-xl border border-zinc-700 p-4">
-            <h3 className="font-semibold text-white mb-3 flex items-center gap-2">
+          <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-4">
+            <h3 className="font-semibold text-[color:var(--color-text-primary)] mb-3 flex items-center gap-2">
               <span>🎨</span>
               Active Brand Voice
             </h3>
             <div className="space-y-3 text-sm">
               <div className="flex justify-between">
-                <span className="text-zinc-500">Brand</span>
-                <span className="text-white">Ashwagandha Plus</span>
+                <span className="text-[color:var(--color-text-muted)]">Brand</span>
+                <span className="text-[color:var(--color-text-primary)]">Ashwagandha Plus</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Category</span>
-                <span className="text-white">Health Supplements</span>
+                <span className="text-[color:var(--color-text-muted)]">Category</span>
+                <span className="text-[color:var(--color-text-primary)]">Health Supplements</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Tone</span>
-                <span className="text-purple-400">Warm, Trustworthy, Scientific</span>
+                <span className="text-[color:var(--color-text-muted)]">Tone</span>
+                <span className="text-[color:var(--color-accent)]">Warm, Trustworthy, Scientific</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Target</span>
-                <span className="text-white">Urban Health-Conscious 25-45</span>
+                <span className="text-[color:var(--color-text-muted)]">Target</span>
+                <span className="text-[color:var(--color-text-primary)]">Urban Health-Conscious 25-45</span>
               </div>
             </div>
           </div>
 
           {/* Performance Predictions */}
-          <div className="bg-gray-900 rounded-xl border border-zinc-700 p-4">
-            <h3 className="font-semibold text-white mb-3 flex items-center gap-2">
+          <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-4">
+            <h3 className="font-semibold text-[color:var(--color-text-primary)] mb-3 flex items-center gap-2">
               <span>📈</span>
               Performance Predictions
             </h3>
             <div className="space-y-3">
               <div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-zinc-400">Engagement Rate</span>
+                  <span className="text-[color:var(--color-text-muted)]">Engagement Rate</span>
                   <span className="text-emerald-400">+24%</span>
                 </div>
-                <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+                <div className="h-2 bg-[color:var(--color-surface-1)] rounded-full overflow-hidden">
                   <div className="h-full w-3/4 bg-gradient-to-r from-emerald-500 to-emerald-400 rounded-full" />
                 </div>
               </div>
               <div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-zinc-400">Click-Through</span>
-                  <span className="text-amber-400">+18%</span>
+                  <span className="text-[color:var(--color-text-muted)]">Click-Through</span>
+                  <span className="text-[color:var(--color-accent)]">+18%</span>
                 </div>
-                <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+                <div className="h-2 bg-[color:var(--color-surface-1)] rounded-full overflow-hidden">
                   <div className="h-full w-2/3 bg-gradient-to-r from-amber-500 to-amber-400 rounded-full" />
                 </div>
               </div>
               <div>
                 <div className="flex justify-between text-sm mb-1">
-                  <span className="text-zinc-400">Brand Recall</span>
-                  <span className="text-purple-400">+31%</span>
+                  <span className="text-[color:var(--color-text-muted)]">Brand Recall</span>
+                  <span className="text-[color:var(--color-accent)]">+31%</span>
                 </div>
-                <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
-                  <div className="h-full w-4/5 bg-gradient-to-r from-purple-500 to-purple-400 rounded-full" />
+                <div className="h-2 bg-[color:var(--color-surface-1)] rounded-full overflow-hidden">
+                  <div className="h-full w-4/5 bg-gradient-to-r from-amber-500 to-amber-400 rounded-full" />
                 </div>
               </div>
             </div>

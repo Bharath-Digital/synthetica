@@ -145,6 +145,31 @@ const navigation = [
       </svg>
     ),
   },
+  {
+    name: 'Settings',
+    href: '/dashboard/settings',
+    icon: (
+      <svg
+        className="w-5 h-5"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+        />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+        />
+      </svg>
+    ),
+  },
 ];
 
 export function Sidebar() {
@@ -156,60 +181,67 @@ export function Sidebar() {
       window.location.href = '/';
     } catch (error) {
       logger.error('Sign out failed:', error);
-      // Still redirect on error - user wants to leave
       window.location.href = '/';
     }
   };
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-64 bg-card border-r border-border flex flex-col">
+    <aside className="fixed left-0 top-0 h-screen w-64 bg-[color:var(--color-surface-1)] border-r border-[color:var(--color-border-subtle)] flex flex-col">
       {/* Logo */}
-      <div className="p-6 border-b border-border">
-        <Link href="/dashboard" className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-secondary flex items-center justify-center">
-            <span className="text-white font-bold text-sm">S</span>
+      <div className="p-6 border-b border-[color:var(--color-border-subtle)]">
+        <Link href="/dashboard" className="flex items-center gap-3 group">
+          <div className="w-9 h-9 rounded-lg bg-[color:var(--color-primary)] flex items-center justify-center shadow-[var(--shadow-glow)] transition-transform duration-200 group-hover:scale-105">
+            <span className="text-[color:var(--color-text-inverted)] font-bold text-base">S</span>
           </div>
-          <span className="text-xl font-bold gradient-text">Synthetica</span>
+          <span className="text-xl font-display font-semibold text-gradient">Synthetica</span>
         </Link>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 p-4 space-y-1">
+      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
         {navigation.map((item) => {
           const isActive = pathname === item.href;
           return (
             <Link
               key={item.name}
               href={item.href}
-              className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
+              className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 ${
                 isActive
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-text-secondary hover:bg-card-hover hover:text-text-primary'
+                  ? 'bg-[color:var(--color-primary-subtle)] text-[color:var(--color-primary)] shadow-sm'
+                  : 'text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-surface-hover)] hover:text-[color:var(--color-text-primary)]'
               }`}
             >
-              {item.icon}
+              <span className={isActive ? 'text-[color:var(--color-primary)]' : ''}>
+                {item.icon}
+              </span>
               <span className="font-medium">{item.name}</span>
+              {isActive && (
+                <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[color:var(--color-primary)]" />
+              )}
             </Link>
           );
         })}
       </nav>
 
       {/* Plan Badge */}
-      <div className="p-4 border-t border-border">
-        <div className="p-4 rounded-lg bg-gradient-to-br from-primary/10 to-secondary/10 border border-primary/20">
-          <p className="text-sm font-medium">Intelligence Plan</p>
-          <p className="text-xs text-text-muted mt-1">10 session credits</p>
-          <button className="mt-3 text-xs text-primary hover:text-primary-hover transition-colors">
-            Upgrade Plan →
+      <div className="p-4 border-t border-[color:var(--color-border-subtle)]">
+        <div className="p-4 rounded-xl bg-[color:var(--color-surface-2)] border border-[color:var(--color-border)]">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-2 h-2 rounded-full bg-[color:var(--color-primary)] animate-pulse" />
+            <p className="text-sm font-semibold text-[color:var(--color-text-primary)]">Intelligence Plan</p>
+          </div>
+          <p className="text-xs text-[color:var(--color-text-muted)] mb-3">10 session credits remaining</p>
+          <button className="w-full py-2 text-xs font-medium text-[color:var(--color-primary)] hover:text-[color:var(--color-primary-hover)] bg-[color:var(--color-primary-subtle)] hover:bg-[color:var(--color-primary-subtle)]/80 rounded-lg transition-colors duration-200">
+            Upgrade Plan
           </button>
         </div>
       </div>
 
-      {/* User Section */}
-      <div className="p-4 border-t border-border">
+      {/* Sign Out */}
+      <div className="p-4 border-t border-[color:var(--color-border-subtle)]">
         <button
           onClick={handleSignOut}
-          className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-text-secondary hover:bg-card-hover hover:text-text-primary transition-colors"
+          className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-error-subtle)] hover:text-[color:var(--color-error)] transition-all duration-200"
         >
           <svg
             className="w-5 h-5"

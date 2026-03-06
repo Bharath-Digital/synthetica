@@ -7,12 +7,14 @@ export default function BrandsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   return (
-    <div>
+    <div className="p-6">
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold gradient-text">Brands</h1>
-          <p className="text-text-secondary mt-1">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-gradient">
+            Brands
+          </h1>
+          <p className="text-[var(--color-text-secondary)] mt-1">
             Manage your brands and their category intelligence packs
           </p>
         </div>
@@ -38,10 +40,10 @@ export default function BrandsPage() {
       </div>
 
       {/* Empty State */}
-      <div className="card text-center py-16">
-        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-primary/10 flex items-center justify-center">
+      <div className="surface p-16 text-center transition-all duration-200 hover:border-[var(--color-border)]">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--color-primary-subtle)] flex items-center justify-center">
           <svg
-            className="w-8 h-8 text-primary"
+            className="w-8 h-8 text-[var(--color-primary)]"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -54,8 +56,8 @@ export default function BrandsPage() {
             />
           </svg>
         </div>
-        <h2 className="text-xl font-semibold mb-2">No brands yet</h2>
-        <p className="text-text-secondary mb-6 max-w-md mx-auto">
+        <h2 className="font-display text-xl font-medium mb-2">No brands yet</h2>
+        <p className="text-[var(--color-text-secondary)] mb-6 max-w-md mx-auto">
           Create your first brand to start building category intelligence packs
           and running strategy sessions.
         </p>
@@ -103,15 +105,15 @@ function CreateBrandModal({ onClose }: { onClose: () => void }) {
       />
 
       {/* Modal */}
-      <div className="relative card w-full max-w-md mx-4">
+      <div className="relative surface p-6 w-full max-w-md mx-4 shadow-[var(--shadow-lg)]">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold">Create Brand</h2>
+          <h2 className="font-display text-xl font-medium">Create Brand</h2>
           <button
             onClick={onClose}
-            className="p-1 hover:bg-card-hover rounded-lg transition-colors"
+            className="p-2 hover:bg-[var(--color-surface-hover)] rounded-lg transition-colors"
           >
             <svg
-              className="w-5 h-5 text-text-muted"
+              className="w-5 h-5 text-[var(--color-text-muted)]"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -128,7 +130,7 @@ function CreateBrandModal({ onClose }: { onClose: () => void }) {
 
         <form onSubmit={handleSubmit}>
           <div className="mb-4">
-            <label htmlFor="name" className="block text-sm font-medium text-text-secondary mb-2">
+            <label htmlFor="name" className="block text-sm font-medium text-[var(--color-text-secondary)] mb-2">
               Brand Name
             </label>
             <input
@@ -138,12 +140,12 @@ function CreateBrandModal({ onClose }: { onClose: () => void }) {
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g., Acme Electronics"
               required
-              className="w-full px-4 py-3 bg-background border border-border rounded-lg focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+              className="input"
             />
           </div>
 
           <div className="mb-6">
-            <label htmlFor="category" className="block text-sm font-medium text-text-secondary mb-2">
+            <label htmlFor="category" className="block text-sm font-medium text-[var(--color-text-secondary)] mb-2">
               Category
             </label>
             <select
@@ -151,7 +153,7 @@ function CreateBrandModal({ onClose }: { onClose: () => void }) {
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               required
-              className="w-full px-4 py-3 bg-background border border-border rounded-lg focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+              className="input cursor-pointer"
             >
               <option value="">Select a category</option>
               {SUPPORTED_CATEGORIES.map((cat) => (
@@ -173,7 +175,7 @@ function CreateBrandModal({ onClose }: { onClose: () => void }) {
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 btn btn-primary"
+              className="flex-1 btn btn-primary disabled:opacity-50"
             >
               {loading ? 'Creating...' : 'Create Brand'}
             </button>

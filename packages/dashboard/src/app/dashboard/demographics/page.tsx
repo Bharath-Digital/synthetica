@@ -1,22 +1,21 @@
 'use client';
 
-import { useState, memo } from 'react';
+import { useState } from 'react';
 import { INDIAN_STATES, NCCS_CLASSES, NCCS_DESCRIPTIONS } from '@synthetica/shared';
 import type { NCCSClass } from '@synthetica/shared';
 
-// NCCS color palette using CSS custom properties pattern
-// These colors are data visualization specific and intentionally hardcoded for chart consistency
+// NCCS color palette - warm tinted for chart consistency
 const NCCS_COLORS: Record<NCCSClass, string> = {
-  A1: 'var(--chart-purple-600, #8B5CF6)',
-  A2: 'var(--chart-purple-400, #A78BFA)',
-  A3: 'var(--chart-purple-300, #C4B5FD)',
-  B1: 'var(--chart-blue-500, #3B82F6)',
-  B2: 'var(--chart-blue-400, #60A5FA)',
-  C1: 'var(--chart-emerald-500, #10B981)',
-  C2: 'var(--chart-emerald-400, #34D399)',
-  D: 'var(--chart-amber-500, #F59E0B)',
-  E1: 'var(--chart-orange-500, #F97316)',
-  E2: 'var(--chart-red-500, #EF4444)',
+  A1: 'var(--color-primary)',
+  A2: 'var(--color-primary-hover)',
+  A3: 'var(--color-primary-muted)',
+  B1: 'var(--color-secondary)',
+  B2: 'var(--color-secondary-hover)',
+  C1: 'var(--color-success)',
+  C2: 'oklch(70% 0.16 145)',
+  D: 'var(--color-warning)',
+  E1: 'var(--color-accent)',
+  E2: 'var(--color-error)',
 };
 
 type TabKey = 'overview' | 'spending' | 'digitalAccess' | 'consumerSentiment' | 'personas';
@@ -116,7 +115,7 @@ function formatStateLabel(state: string): string {
 function HorizontalBar({ value, maxValue, color }: { value: number; maxValue: number; color: string }) {
   const percentage = (value / maxValue) * 100;
   return (
-    <div className="w-full h-3 rounded-full" style={{ backgroundColor: 'var(--color-border)' }}>
+    <div className="w-full h-3 rounded-full bg-[var(--color-surface-2)]">
       <div
         className="h-full rounded-full transition-all duration-500"
         style={{
@@ -142,15 +141,15 @@ function StatCard({
   color?: string;
 }) {
   return (
-    <div className="card">
-      <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+    <div className="surface p-6 transition-all duration-200 hover:scale-[1.02] hover:border-[var(--color-border)]">
+      <p className="text-sm text-[var(--color-text-muted)]">
         {label}
       </p>
-      <p className="text-2xl font-bold mt-1" style={{ color: color ?? 'var(--color-text-primary)' }}>
+      <p className="text-2xl font-bold mt-1 tabular-nums" style={{ color: color ?? 'var(--color-text-primary)' }}>
         {value}
       </p>
       {subtitle && (
-        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+        <p className="text-xs mt-1 text-[var(--color-text-secondary)]">
           {subtitle}
         </p>
       )}
@@ -162,7 +161,7 @@ function StatCard({
           >
             {trend.value >= 0 ? '↑' : '↓'} {Math.abs(trend.value)}%
           </span>
-          <span className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+          <span className="text-xs text-[var(--color-text-muted)]">
             {trend.label}
           </span>
         </div>
@@ -173,18 +172,6 @@ function StatCard({
 
 function SpendingChart() {
   const maxSpending = Math.max(...Object.values(MOCK_HCES_SPENDING).map((d) => d.avgMonthly));
-  const nccsColors: Record<NCCSClass, string> = {
-    A1: '#8B5CF6',
-    A2: '#A78BFA',
-    A3: '#C4B5FD',
-    B1: '#3B82F6',
-    B2: '#60A5FA',
-    C1: '#10B981',
-    C2: '#34D399',
-    D: '#F59E0B',
-    E1: '#F97316',
-    E2: '#EF4444',
-  };
 
   return (
     <div className="space-y-3">
@@ -194,16 +181,16 @@ function SpendingChart() {
           <div key={nccs} className="grid grid-cols-12 gap-3 items-center">
             <div className="col-span-2">
               <span className="font-medium">{nccs}</span>
-              <span className="text-xs ml-2" style={{ color: 'var(--color-text-muted)' }}>
+              <span className="text-xs ml-2 text-[var(--color-text-muted)]">
                 ({data.pct}%)
               </span>
             </div>
             <div className="col-span-7">
-              <HorizontalBar value={data.avgMonthly} maxValue={maxSpending} color={nccsColors[nccs]} />
+              <HorizontalBar value={data.avgMonthly} maxValue={maxSpending} color={NCCS_COLORS[nccs]} />
             </div>
-            <div className="col-span-3 text-right">
+            <div className="col-span-3 text-right tabular-nums">
               <span className="font-medium">{formatCurrency(data.avgMonthly)}</span>
-              <span className="text-xs ml-1" style={{ color: 'var(--color-text-muted)' }}>
+              <span className="text-xs ml-1 text-[var(--color-text-muted)]">
                 /mo
               </span>
             </div>
@@ -217,67 +204,64 @@ function SpendingChart() {
 function DigitalAccessCards() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      <div className="card">
+      <div className="surface p-6 transition-all duration-200 hover:scale-[1.02]">
         <div className="flex items-center gap-3 mb-4">
           <div
-            className="w-12 h-12 rounded-lg flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg, var(--color-primary), var(--color-secondary))' }}
+            className="w-12 h-12 rounded-lg flex items-center justify-center bg-[var(--color-primary-subtle)]"
           >
             <span className="text-xl">📱</span>
           </div>
           <div>
-            <p className="font-bold text-xl">{MOCK_TRAI_DATA.totalInternetSubscribers}M</p>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="font-bold text-xl tabular-nums">{MOCK_TRAI_DATA.totalInternetSubscribers}M</p>
+            <p className="text-sm text-[var(--color-text-muted)]">
               Internet Subscribers
             </p>
           </div>
         </div>
         <div className="flex justify-between text-sm">
-          <span style={{ color: 'var(--color-text-secondary)' }}>Urban</span>
-          <span className="font-medium">{MOCK_TRAI_DATA.urbanPenetration}%</span>
+          <span className="text-[var(--color-text-secondary)]">Urban</span>
+          <span className="font-medium tabular-nums">{MOCK_TRAI_DATA.urbanPenetration}%</span>
         </div>
         <div className="flex justify-between text-sm mt-1">
-          <span style={{ color: 'var(--color-text-secondary)' }}>Rural</span>
-          <span className="font-medium">{MOCK_TRAI_DATA.ruralPenetration}%</span>
+          <span className="text-[var(--color-text-secondary)]">Rural</span>
+          <span className="font-medium tabular-nums">{MOCK_TRAI_DATA.ruralPenetration}%</span>
         </div>
       </div>
 
-      <div className="card">
+      <div className="surface p-6 transition-all duration-200 hover:scale-[1.02]">
         <div className="flex items-center gap-3 mb-4">
           <div
-            className="w-12 h-12 rounded-lg flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg, #10B981, #34D399)' }}
+            className="w-12 h-12 rounded-lg flex items-center justify-center bg-[var(--color-success-subtle)]"
           >
             <span className="text-xl">📡</span>
           </div>
           <div>
-            <p className="font-bold text-xl">{MOCK_TRAI_DATA.fiveGCoverage}%</p>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="font-bold text-xl tabular-nums">{MOCK_TRAI_DATA.fiveGCoverage}%</p>
+            <p className="text-sm text-[var(--color-text-muted)]">
               5G Coverage
             </p>
           </div>
         </div>
         <div className="flex justify-between text-sm">
-          <span style={{ color: 'var(--color-text-secondary)' }}>Wireless %</span>
-          <span className="font-medium">{MOCK_TRAI_DATA.wirelessPct}%</span>
+          <span className="text-[var(--color-text-secondary)]">Wireless %</span>
+          <span className="font-medium tabular-nums">{MOCK_TRAI_DATA.wirelessPct}%</span>
         </div>
         <div className="flex justify-between text-sm mt-1">
-          <span style={{ color: 'var(--color-text-secondary)' }}>Avg Data/User</span>
-          <span className="font-medium">{MOCK_TRAI_DATA.avgDataGb} GB</span>
+          <span className="text-[var(--color-text-secondary)]">Avg Data/User</span>
+          <span className="font-medium tabular-nums">{MOCK_TRAI_DATA.avgDataGb} GB</span>
         </div>
       </div>
 
-      <div className="card">
+      <div className="surface p-6 transition-all duration-200 hover:scale-[1.02]">
         <div className="flex items-center gap-3 mb-4">
           <div
-            className="w-12 h-12 rounded-lg flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg, #F59E0B, #FBBF24)' }}
+            className="w-12 h-12 rounded-lg flex items-center justify-center bg-[var(--color-warning-subtle)]"
           >
             <span className="text-xl">📈</span>
           </div>
           <div>
-            <p className="font-bold text-xl">{MOCK_TRAI_DATA.smartphonePenetration}%</p>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="font-bold text-xl tabular-nums">{MOCK_TRAI_DATA.smartphonePenetration}%</p>
+            <p className="text-sm text-[var(--color-text-muted)]">
               Smartphone Penetration
             </p>
           </div>
@@ -285,8 +269,8 @@ function DigitalAccessCards() {
         <div className="space-y-2">
           {MOCK_TRAI_DATA.quarterlySummary.slice(-2).map((q) => (
             <div key={q.quarter} className="flex justify-between text-sm">
-              <span style={{ color: 'var(--color-text-secondary)' }}>{q.quarter}</span>
-              <span style={{ color: 'var(--color-success)' }}>+{q.growth}%</span>
+              <span className="text-[var(--color-text-secondary)]">{q.quarter}</span>
+              <span className="text-[var(--color-success)] tabular-nums">+{q.growth}%</span>
             </div>
           ))}
         </div>
@@ -299,90 +283,90 @@ function ConsumerConfidenceDisplay() {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="card">
-          <h4 className="font-medium mb-4">Current Perception Index (CPI)</h4>
+        <div className="surface p-6">
+          <h4 className="font-display font-medium mb-4">Current Perception Index (CPI)</h4>
           <div className="flex items-end gap-4">
-            <p className="text-4xl font-bold" style={{ color: 'var(--color-primary)' }}>
+            <p className="text-4xl font-bold text-[var(--color-primary)] tabular-nums">
               {MOCK_RBI_DATA.currentPerceptionIndex}
             </p>
             <div className="text-sm mb-1">
-              <span style={{ color: 'var(--color-success)' }}>↑ 2.2</span>
-              <span className="ml-1" style={{ color: 'var(--color-text-muted)' }}>
+              <span className="text-[var(--color-success)]">↑ 2.2</span>
+              <span className="ml-1 text-[var(--color-text-muted)]">
                 from last survey
               </span>
             </div>
           </div>
-          <p className="text-sm mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+          <p className="text-sm mt-2 text-[var(--color-text-secondary)]">
             Measures current economic perception relative to a year ago
           </p>
         </div>
 
-        <div className="card">
-          <h4 className="font-medium mb-4">Future Expectation Index (FEI)</h4>
+        <div className="surface p-6">
+          <h4 className="font-display font-medium mb-4">Future Expectation Index (FEI)</h4>
           <div className="flex items-end gap-4">
-            <p className="text-4xl font-bold" style={{ color: 'var(--color-success)' }}>
+            <p className="text-4xl font-bold text-[var(--color-success)] tabular-nums">
               {MOCK_RBI_DATA.futureExpectationIndex}
             </p>
             <div className="text-sm mb-1">
-              <span style={{ color: 'var(--color-success)' }}>↑ 1.9</span>
-              <span className="ml-1" style={{ color: 'var(--color-text-muted)' }}>
+              <span className="text-[var(--color-success)]">↑ 1.9</span>
+              <span className="ml-1 text-[var(--color-text-muted)]">
                 from last survey
               </span>
             </div>
           </div>
-          <p className="text-sm mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+          <p className="text-sm mt-2 text-[var(--color-text-secondary)]">
             Measures expectations for the year ahead
           </p>
         </div>
       </div>
 
-      <div className="card">
-        <h4 className="font-medium mb-4">Sentiment Breakdown</h4>
+      <div className="surface p-6">
+        <h4 className="font-display font-medium mb-4">Sentiment Breakdown</h4>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="text-sm text-[var(--color-text-muted)]">
               Spending Intent
             </p>
-            <p className="text-xl font-bold">{MOCK_RBI_DATA.spendingIntentPct}%</p>
+            <p className="text-xl font-bold tabular-nums">{MOCK_RBI_DATA.spendingIntentPct}%</p>
           </div>
           <div>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="text-sm text-[var(--color-text-muted)]">
               Savings Intent
             </p>
-            <p className="text-xl font-bold">{MOCK_RBI_DATA.savingsIntentPct}%</p>
+            <p className="text-xl font-bold tabular-nums">{MOCK_RBI_DATA.savingsIntentPct}%</p>
           </div>
           <div>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="text-sm text-[var(--color-text-muted)]">
               Employment Outlook
             </p>
-            <p className="text-xl font-bold">{MOCK_RBI_DATA.employmentPct}%</p>
+            <p className="text-xl font-bold tabular-nums">{MOCK_RBI_DATA.employmentPct}%</p>
           </div>
           <div>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+            <p className="text-sm text-[var(--color-text-muted)]">
               Income Expectation
             </p>
-            <p className="text-xl font-bold">{MOCK_RBI_DATA.incomePct}%</p>
+            <p className="text-xl font-bold tabular-nums">{MOCK_RBI_DATA.incomePct}%</p>
           </div>
         </div>
       </div>
 
-      <div className="card">
-        <h4 className="font-medium mb-4">Trend (Last 4 Surveys)</h4>
+      <div className="surface p-6">
+        <h4 className="font-display font-medium mb-4">Trend (Last 4 Surveys)</h4>
         <div className="space-y-3">
           {MOCK_RBI_DATA.trend.map((t) => (
             <div key={t.round} className="grid grid-cols-3 gap-4 items-center">
-              <span style={{ color: 'var(--color-text-secondary)' }}>{t.round}</span>
+              <span className="text-[var(--color-text-secondary)]">{t.round}</span>
               <div className="flex items-center gap-2">
-                <span className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                <span className="text-sm text-[var(--color-text-muted)]">
                   CPI:
                 </span>
-                <span className="font-medium">{t.cpi}</span>
+                <span className="font-medium tabular-nums">{t.cpi}</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                <span className="text-sm text-[var(--color-text-muted)]">
                   FEI:
                 </span>
-                <span className="font-medium" style={{ color: 'var(--color-success)' }}>
+                <span className="font-medium text-[var(--color-success)] tabular-nums">
                   {t.fei}
                 </span>
               </div>
@@ -396,10 +380,10 @@ function ConsumerConfidenceDisplay() {
 
 function PersonaDistributionGrid() {
   const distributionSections = [
-    { title: 'By Gender', data: MOCK_PERSONA_DISTRIBUTION.byGender, color: '#8B5CF6' },
-    { title: 'By Age Group', data: MOCK_PERSONA_DISTRIBUTION.byAgeGroup, color: '#3B82F6' },
-    { title: 'By City Tier', data: MOCK_PERSONA_DISTRIBUTION.byCityTier, color: '#10B981' },
-    { title: 'By Digital Access', data: MOCK_PERSONA_DISTRIBUTION.byDigitalAccess, color: '#F59E0B' },
+    { title: 'By Gender', data: MOCK_PERSONA_DISTRIBUTION.byGender, color: 'var(--color-primary)' },
+    { title: 'By Age Group', data: MOCK_PERSONA_DISTRIBUTION.byAgeGroup, color: 'var(--color-secondary)' },
+    { title: 'By City Tier', data: MOCK_PERSONA_DISTRIBUTION.byCityTier, color: 'var(--color-success)' },
+    { title: 'By Digital Access', data: MOCK_PERSONA_DISTRIBUTION.byDigitalAccess, color: 'var(--color-warning)' },
   ];
 
   return (
@@ -424,14 +408,14 @@ function PersonaDistributionGrid() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {distributionSections.map((section) => (
-          <div key={section.title} className="card">
-            <h4 className="font-medium mb-4">{section.title}</h4>
+          <div key={section.title} className="surface p-6">
+            <h4 className="font-display font-medium mb-4">{section.title}</h4>
             <div className="space-y-3">
               {Object.entries(section.data).map(([label, value]) => (
                 <div key={label}>
                   <div className="flex justify-between text-sm mb-1">
-                    <span style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
-                    <span className="font-medium">{value}%</span>
+                    <span className="text-[var(--color-text-secondary)]">{label}</span>
+                    <span className="font-medium tabular-nums">{value}%</span>
                   </div>
                   <HorizontalBar value={value} maxValue={100} color={section.color} />
                 </div>
@@ -441,16 +425,16 @@ function PersonaDistributionGrid() {
         ))}
       </div>
 
-      <div className="card">
-        <h4 className="font-medium mb-4">NCCS Distribution</h4>
+      <div className="surface p-6">
+        <h4 className="font-display font-medium mb-4">NCCS Distribution</h4>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           {NCCS_CLASSES.map((nccs) => (
-            <div key={nccs} className="text-center p-3 rounded-lg" style={{ backgroundColor: 'var(--color-surface)' }}>
+            <div key={nccs} className="text-center p-3 rounded-lg bg-[var(--color-surface-2)] transition-all duration-200 hover:scale-105">
               <p className="text-xl font-bold">{nccs}</p>
-              <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+              <p className="text-xs text-[var(--color-text-muted)]">
                 {NCCS_DESCRIPTIONS[nccs]}
               </p>
-              <p className="text-sm mt-1 font-medium">{MOCK_HCES_SPENDING[nccs].pct}%</p>
+              <p className="text-sm mt-1 font-medium tabular-nums">{MOCK_HCES_SPENDING[nccs].pct}%</p>
             </div>
           ))}
         </div>
@@ -489,45 +473,45 @@ function OverviewTab({ selectedState }: { selectedState: string }) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="card">
-          <h3 className="font-bold text-lg mb-4">HCES Spending by NCCS Class</h3>
+        <div className="surface p-6">
+          <h3 className="font-display font-bold text-lg mb-4">HCES Spending by NCCS Class</h3>
           <SpendingChart />
         </div>
 
-        <div className="card">
-          <h3 className="font-bold text-lg mb-4">State: {formatStateLabel(selectedState)}</h3>
+        <div className="surface p-6">
+          <h3 className="font-display font-bold text-lg mb-4">State: {formatStateLabel(selectedState)}</h3>
           <div className="space-y-4">
             <div>
-              <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+              <p className="text-sm text-[var(--color-text-muted)]">
                 Urban/Rural Split
               </p>
               <div className="flex gap-2 mt-2">
-                <div className="flex-1 rounded-lg p-3 text-center" style={{ backgroundColor: 'var(--color-surface)' }}>
-                  <p className="text-xl font-bold">65%</p>
-                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                <div className="flex-1 rounded-lg p-3 text-center bg-[var(--color-surface-2)]">
+                  <p className="text-xl font-bold tabular-nums">65%</p>
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Urban
                   </p>
                 </div>
-                <div className="flex-1 rounded-lg p-3 text-center" style={{ backgroundColor: 'var(--color-surface)' }}>
-                  <p className="text-xl font-bold">35%</p>
-                  <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                <div className="flex-1 rounded-lg p-3 text-center bg-[var(--color-surface-2)]">
+                  <p className="text-xl font-bold tabular-nums">35%</p>
+                  <p className="text-xs text-[var(--color-text-muted)]">
                     Rural
                   </p>
                 </div>
               </div>
             </div>
             <div>
-              <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+              <p className="text-sm text-[var(--color-text-muted)]">
                 Digital Adoption Index
               </p>
-              <p className="text-2xl font-bold mt-1">72.4</p>
+              <p className="text-2xl font-bold mt-1 tabular-nums">72.4</p>
               <HorizontalBar value={72.4} maxValue={100} color="var(--color-primary)" />
             </div>
             <div>
-              <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+              <p className="text-sm text-[var(--color-text-muted)]">
                 Consumer Spending Growth
               </p>
-              <p className="text-2xl font-bold mt-1" style={{ color: 'var(--color-success)' }}>
+              <p className="text-2xl font-bold mt-1 text-[var(--color-success)] tabular-nums">
                 +8.2% YoY
               </p>
             </div>
@@ -555,20 +539,15 @@ export default function DemographicsPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-3xl font-bold gradient-text">Demographics Intelligence</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }} className="mt-1">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-gradient">Demographics Intelligence</h1>
+          <p className="text-[var(--color-text-secondary)] mt-1">
             HCES, TRAI, and RBI data for Indian consumer insights
           </p>
         </div>
         <select
           value={selectedState}
           onChange={(e) => setSelectedState(e.target.value)}
-          className="px-4 py-2 rounded-lg font-medium cursor-pointer"
-          style={{
-            backgroundColor: 'var(--color-card)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-text-primary)',
-          }}
+          className="input w-auto cursor-pointer"
         >
           {INDIAN_STATES.map((state) => (
             <option key={state} value={state}>
@@ -580,18 +559,17 @@ export default function DemographicsPage() {
 
       {/* Tabs */}
       <div
-        className="flex gap-1 p-1 rounded-lg mb-6 overflow-x-auto"
-        style={{ backgroundColor: 'var(--color-card)' }}
+        className="flex gap-1 p-1 rounded-lg mb-6 overflow-x-auto bg-[var(--color-surface-1)]"
       >
         {tabs.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className="px-4 py-2 rounded-md font-medium whitespace-nowrap transition-colors"
-            style={{
-              backgroundColor: activeTab === tab.key ? 'var(--color-primary)' : 'transparent',
-              color: activeTab === tab.key ? 'white' : 'var(--color-text-secondary)',
-            }}
+            className={`px-4 py-2 rounded-md font-medium whitespace-nowrap transition-all ${
+              activeTab === tab.key
+                ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)]'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]'
+            }`}
           >
             {tab.label}
           </button>
@@ -604,31 +582,30 @@ export default function DemographicsPage() {
 
         {activeTab === 'spending' && (
           <div className="space-y-6">
-            <div className="card">
-              <h3 className="font-bold text-lg mb-4">Monthly Household Spending by NCCS Class</h3>
-              <p className="text-sm mb-6" style={{ color: 'var(--color-text-secondary)' }}>
+            <div className="surface p-6">
+              <h3 className="font-display font-bold text-lg mb-4">Monthly Household Spending by NCCS Class</h3>
+              <p className="text-sm mb-6 text-[var(--color-text-secondary)]">
                 Based on HCES (Household Consumer Expenditure Survey) data
               </p>
               <SpendingChart />
             </div>
-            <div className="card">
-              <h3 className="font-bold text-lg mb-4">NCCS Class Descriptions</h3>
+            <div className="surface p-6">
+              <h3 className="font-display font-bold text-lg mb-4">NCCS Class Descriptions</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {NCCS_CLASSES.map((nccs) => (
                   <div
                     key={nccs}
-                    className="flex items-center gap-3 p-3 rounded-lg"
-                    style={{ backgroundColor: 'var(--color-surface)' }}
+                    className="flex items-center gap-3 p-3 rounded-lg bg-[var(--color-surface-2)] transition-all duration-200 hover:scale-[1.02]"
                   >
                     <span
-                      className="w-10 h-10 rounded-lg flex items-center justify-center font-bold"
-                      style={{ background: 'linear-gradient(135deg, var(--color-primary), var(--color-secondary))' }}
+                      className="w-10 h-10 rounded-lg flex items-center justify-center font-bold text-[var(--color-text-inverted)]"
+                      style={{ backgroundColor: NCCS_COLORS[nccs] }}
                     >
                       {nccs}
                     </span>
                     <div>
                       <p className="font-medium">{NCCS_DESCRIPTIONS[nccs]}</p>
-                      <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                      <p className="text-sm text-[var(--color-text-muted)]">
                         Avg: {formatCurrency(MOCK_HCES_SPENDING[nccs].avgMonthly)}/month
                       </p>
                     </div>
@@ -642,30 +619,30 @@ export default function DemographicsPage() {
         {activeTab === 'digitalAccess' && (
           <div className="space-y-6">
             <DigitalAccessCards />
-            <div className="card">
-              <h3 className="font-bold text-lg mb-4">Digital Penetration by Region</h3>
+            <div className="surface p-6">
+              <h3 className="font-display font-bold text-lg mb-4">Digital Penetration by Region</h3>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="text-center p-4 rounded-lg" style={{ backgroundColor: 'var(--color-surface)' }}>
-                  <p className="text-2xl font-bold">{MOCK_TRAI_DATA.urbanPenetration}%</p>
-                  <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                <div className="text-center p-4 rounded-lg bg-[var(--color-surface-2)] transition-all duration-200 hover:scale-105">
+                  <p className="text-2xl font-bold tabular-nums">{MOCK_TRAI_DATA.urbanPenetration}%</p>
+                  <p className="text-sm text-[var(--color-text-muted)]">
                     Urban Internet
                   </p>
                 </div>
-                <div className="text-center p-4 rounded-lg" style={{ backgroundColor: 'var(--color-surface)' }}>
-                  <p className="text-2xl font-bold">{MOCK_TRAI_DATA.ruralPenetration}%</p>
-                  <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                <div className="text-center p-4 rounded-lg bg-[var(--color-surface-2)] transition-all duration-200 hover:scale-105">
+                  <p className="text-2xl font-bold tabular-nums">{MOCK_TRAI_DATA.ruralPenetration}%</p>
+                  <p className="text-sm text-[var(--color-text-muted)]">
                     Rural Internet
                   </p>
                 </div>
-                <div className="text-center p-4 rounded-lg" style={{ backgroundColor: 'var(--color-surface)' }}>
-                  <p className="text-2xl font-bold">{MOCK_TRAI_DATA.wirelessPct}%</p>
-                  <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                <div className="text-center p-4 rounded-lg bg-[var(--color-surface-2)] transition-all duration-200 hover:scale-105">
+                  <p className="text-2xl font-bold tabular-nums">{MOCK_TRAI_DATA.wirelessPct}%</p>
+                  <p className="text-sm text-[var(--color-text-muted)]">
                     Wireless Access
                   </p>
                 </div>
-                <div className="text-center p-4 rounded-lg" style={{ backgroundColor: 'var(--color-surface)' }}>
-                  <p className="text-2xl font-bold">{MOCK_TRAI_DATA.avgDataGb} GB</p>
-                  <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+                <div className="text-center p-4 rounded-lg bg-[var(--color-surface-2)] transition-all duration-200 hover:scale-105">
+                  <p className="text-2xl font-bold tabular-nums">{MOCK_TRAI_DATA.avgDataGb} GB</p>
+                  <p className="text-sm text-[var(--color-text-muted)]">
                     Avg Monthly Data
                   </p>
                 </div>
@@ -678,10 +655,7 @@ export default function DemographicsPage() {
           <div className="space-y-6">
             <div className="flex items-center gap-2 mb-4">
               <span
-                className="px-3 py-1 rounded-full text-sm font-medium"
-                style={{
-                  background: 'linear-gradient(135deg, var(--color-primary), var(--color-secondary))',
-                }}
+                className="badge badge-primary"
               >
                 RBI Survey Round: {MOCK_RBI_DATA.surveyRound}
               </span>
