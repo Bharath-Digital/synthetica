@@ -36,6 +36,9 @@ bucket_name = "synthetica-assets"
 [env.staging]
 name = "synthetica-api-staging"
 
+[env.staging.vars]
+API_VERSION = "v1"
+
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "synthetica-d1-staging"
@@ -53,6 +56,9 @@ name = "synthetica-api"
 routes = [
   { pattern = "api.synthetica.in/*", zone_name = "synthetica.in" }
 ]
+
+[env.production.vars]
+API_VERSION = "v1"
 
 [[env.production.d1_databases]]
 binding = "DB"
