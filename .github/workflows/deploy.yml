@@ -109,7 +109,7 @@ jobs:
         working-directory: packages/dashboard
         run: pnpm opennextjs-cloudflare build
         env:
-          NEXT_PUBLIC_API_URL: https://api.synthetica.in
+          NEXT_PUBLIC_API_URL: https://synthetica-api.ashwinsokke.workers.dev
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
 
