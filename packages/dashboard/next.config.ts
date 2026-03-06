@@ -1,8 +1,8 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // Standalone output for OpenNext/Cloudflare Workers deployment
-  output: 'standalone',
+  // Static export for Cloudflare Pages
+  output: 'export',
 
   // Transpile shared package
   transpilePackages: ['@synthetica/shared'],
