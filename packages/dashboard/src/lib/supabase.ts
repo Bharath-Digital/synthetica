@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { logger } from './logger';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-key';
@@ -6,10 +7,10 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholde
 if (typeof window !== 'undefined') {
   // Only warn at runtime in browser, not during static build
   if (supabaseUrl === 'https://placeholder.supabase.co') {
-    console.warn('[Synthetica] NEXT_PUBLIC_SUPABASE_URL not set — auth will not work');
+    logger.warn('NEXT_PUBLIC_SUPABASE_URL not set — auth will not work');
   }
   if (supabaseAnonKey === 'placeholder-key') {
-    console.warn('[Synthetica] NEXT_PUBLIC_SUPABASE_ANON_KEY not set — auth will not work');
+    logger.warn('NEXT_PUBLIC_SUPABASE_ANON_KEY not set — auth will not work');
   }
 }
 
@@ -42,7 +43,7 @@ export async function getUser() {
 export async function signOut() {
   const { error } = await supabase.auth.signOut();
   if (error) {
-    console.error('Error signing out:', error);
+    logger.error('Error signing out:', error);
     throw error;
   }
 }

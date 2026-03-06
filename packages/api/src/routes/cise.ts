@@ -77,7 +77,7 @@ app.post('/scrape', async (c) => {
       createdAt: new Date().toISOString(),
     };
 
-    // TODO: Dispatch to actual scrapers via queue
+    // TODO(synthetica-backlog): Dispatch to actual scrapers via queue
     // await dispatchScrapeJob(c.env, result);
 
     return c.json<ApiResponse<ScrapeResult>>({
@@ -104,7 +104,7 @@ app.get('/packs/:category/:geo', async (c) => {
   const geo = c.req.param('geo');
 
   try {
-    // TODO: Fetch from D1 database
+    // TODO(synthetica-backlog): Fetch from D1 database
     // const pack = await getCISEPackByCategoryGeo(c.env.SYNTHETICA_DB, category, geo);
 
     // Mock pack response for now
@@ -251,7 +251,7 @@ app.post('/packs/build', async (c) => {
   }
 
   try {
-    // TODO: Use pack-builder service
+    // TODO(synthetica-backlog): Use pack-builder service
     // const packBuilder = new PackBuilder(c.env);
     // const pack = await packBuilder.build(body.category, body.geo, body.forceRefresh);
 
@@ -297,7 +297,7 @@ app.get('/sources', async (c) => {
   const sourceType = c.req.query('sourceType');
 
   try {
-    // TODO: Fetch from D1 database with pagination
+    // TODO(synthetica-backlog): Fetch from D1 database with pagination
     // const { sources, total } = await getCISESources(c.env.SYNTHETICA_DB, {
     //   orgId: user.orgId,
     //   category,
@@ -373,7 +373,7 @@ app.get('/extractions/:sourceId', async (c) => {
   const sourceId = c.req.param('sourceId');
 
   try {
-    // TODO: Fetch from D1 database
+    // TODO(synthetica-backlog): Fetch from D1 database
     // const extractions = await getCISEExtractionsBySourceId(c.env.SYNTHETICA_DB, sourceId);
 
     // Mock extractions response

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from '@/lib/supabase';
+import { logger } from '@/lib/logger';
 
 const navigation = [
   {
@@ -154,7 +155,7 @@ export function Sidebar() {
       await signOut();
       window.location.href = '/';
     } catch (error) {
-      console.error('Sign out failed:', error);
+      logger.error('Sign out failed:', error);
       // Still redirect on error - user wants to leave
       window.location.href = '/';
     }

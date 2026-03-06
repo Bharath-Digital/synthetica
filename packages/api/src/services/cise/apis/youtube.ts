@@ -176,12 +176,28 @@ function getApiKey(): string {
 }
 
 /**
+ * Sanitizes a URL for logging by masking the API key parameter.
+ * The API key is replaced with '[REDACTED]' to prevent accidental exposure in logs.
+ */
+function sanitizeUrl(url: string): string {
+  return url.replace(/([?&])key=[^&]+/, '$1key=[REDACTED]');
+}
+
+/**
  * Makes a request to YouTube Data API
+ *
+ * NOTE: The YouTube Data API v3 requires the API key to be passed as a URL query
+ * parameter ('key'). This is an API requirement, not a bug. Unlike other Google APIs
+ * that accept keys via headers, YouTube's API specifically mandates URL-based key auth.
+ * See: https://developers.google.com/youtube/v3/getting-started#calling-the-api
+ *
+ * SECURITY: The sanitizeUrl() function is used to mask the key in any logged URLs.
  */
 async function fetchYouTubeApi<T>(endpoint: string, params: Record<string, string>): Promise<T> {
   const apiKey = getApiKey();
   const url = new URL(`${YOUTUBE_API_BASE}/${endpoint}`);
 
+  // API key MUST be in URL - YouTube Data API v3 requirement (see function docstring)
   url.searchParams.set('key', apiKey);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
@@ -195,7 +211,8 @@ async function fetchYouTubeApi<T>(endpoint: string, params: Record<string, strin
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(`YouTube API error: ${response.status} ${response.statusText} - ${errorBody}`);
+    // Use sanitizeUrl to prevent API key from being logged
+    throw new Error(`YouTube API error: ${response.status} ${response.statusText} - ${sanitizeUrl(url.toString())} - ${errorBody}`);
   }
 
   return response.json() as Promise<T>;

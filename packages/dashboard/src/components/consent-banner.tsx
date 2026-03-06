@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { logger } from '@/lib/logger';
 
 interface ConsentPreferences {
   essential: boolean;
@@ -77,7 +78,7 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
     } catch {
       // Show error to user but don't block - consent is still stored locally
       setSaveError('Failed to sync preferences to server. Your choices are saved locally.');
-      console.warn('Failed to sync consent to server');
+      logger.warn('Failed to sync consent to server');
     }
 
     onConsentChange?.(newPreferences);
@@ -240,6 +241,7 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
                         checked={preferences.analytics}
                         onChange={e => setPreferences(prev => ({ ...prev, analytics: e.target.checked }))}
                         className="sr-only peer"
+                        aria-label="Toggle analytics cookies"
                       />
                       <div className="w-11 h-6 bg-border rounded-full peer peer-checked:bg-primary peer-focus:ring-2 peer-focus:ring-primary/50 transition-colors">
                         <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${preferences.analytics ? 'translate-x-5' : ''}`} />
@@ -259,6 +261,7 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
                         checked={preferences.marketing}
                         onChange={e => setPreferences(prev => ({ ...prev, marketing: e.target.checked }))}
                         className="sr-only peer"
+                        aria-label="Toggle marketing cookies"
                       />
                       <div className="w-11 h-6 bg-border rounded-full peer peer-checked:bg-primary peer-focus:ring-2 peer-focus:ring-primary/50 transition-colors">
                         <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${preferences.marketing ? 'translate-x-5' : ''}`} />
@@ -278,6 +281,7 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
                         checked={preferences.dataProcessing}
                         onChange={e => setPreferences(prev => ({ ...prev, dataProcessing: e.target.checked }))}
                         className="sr-only peer"
+                        aria-label="Toggle data processing consent"
                       />
                       <div className="w-11 h-6 bg-border rounded-full peer peer-checked:bg-primary peer-focus:ring-2 peer-focus:ring-primary/50 transition-colors">
                         <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${preferences.dataProcessing ? 'translate-x-5' : ''}`} />
@@ -302,6 +306,12 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
                   {t.savePreferences}
                 </button>
               </div>
+
+              {saveError && (
+                <div className="mt-3 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 text-sm">
+                  {saveError}
+                </div>
+              )}
             </div>
           )}
         </div>

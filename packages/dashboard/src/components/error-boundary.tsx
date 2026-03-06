@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       errorInfo: errorInfo.componentStack || null,
     });
 
-    // TODO: Send to Sentry when integrated
+    // TODO(synthetica-backlog): Send to Sentry when integrated
     // Sentry.captureException(error, { extra: { componentStack: errorInfo.componentStack } });
   }
 

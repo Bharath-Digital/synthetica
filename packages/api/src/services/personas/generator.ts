@@ -339,8 +339,9 @@ export class PersonaGenerator {
     // Add variation based on digital access (lower access = potentially older)
     const ageModifier = (1 - weightEntry.digitalAccess) * 15;
 
-    // Add randomness
-    const randomOffset = Math.floor(Math.random() * 20) - 10;
+    // Add randomness within ±10 years of computed age
+    const AGE_RANDOM_OFFSET_RANGE = 20; // -10 to +10
+    const randomOffset = Math.floor(Math.random() * AGE_RANDOM_OFFSET_RANGE) - (AGE_RANDOM_OFFSET_RANGE / 2);
 
     return Math.max(18, Math.min(65, baseAge + ageModifier + randomOffset));
   }

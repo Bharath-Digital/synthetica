@@ -1,4 +1,4 @@
-import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
+import type { D1Database, R2Bucket, KVNamespace } from '@cloudflare/workers-types';
 import type { AuthUser } from '@synthetica/shared';
 
 export interface Env {
@@ -7,6 +7,9 @@ export interface Env {
 
   // R2 Storage
   SYNTHETICA_ASSETS: R2Bucket;
+
+  // KV Namespaces (optional)
+  RATE_LIMIT_KV?: KVNamespace;
 
   // Environment variables
   NEON_URL: string;

@@ -71,14 +71,10 @@ export interface ExtractionResult {
 }
 
 /** Cost per 1M tokens by provider and model */
-const TOKEN_COSTS: Record<string, { input: number; output: number }> = {
-  'gpt-4o': { input: 2.5, output: 10 },
-  'gpt-4o-mini': { input: 0.15, output: 0.6 },
-  'claude-sonnet-4-20250514': { input: 3, output: 15 },
-  'claude-haiku-3-5-20241022': { input: 0.8, output: 4 },
-  'gemini-1.5-pro': { input: 1.25, output: 5 },
-  'gemini-1.5-flash': { input: 0.075, output: 0.3 },
-};
+import { LLM_TOKEN_COSTS } from '@synthetica/shared';
+
+// Re-export for local use (costs centralized in shared/constants.ts)
+const TOKEN_COSTS = LLM_TOKEN_COSTS;
 
 /** Default models per provider */
 const DEFAULT_MODELS: Record<LLMProvider, string> = {

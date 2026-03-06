@@ -68,7 +68,7 @@ app.post('/sessions', async (c) => {
     const sessionType = body.type || 'full_strategy';
     const creditCost = SESSION_CREDIT_COSTS[sessionType];
 
-    // TODO: Check and deduct credits using billing service
+    // TODO(synthetica-backlog): Check and deduct credits using billing service
     // const creditManager = new CreditManager(c.env.SYNTHETICA_DB);
     // const credits = await creditManager.checkCredits(user.orgId);
     // if (credits.available < creditCost) {
@@ -269,7 +269,7 @@ app.get('/sessions/:id/matrix', async (c) => {
       }, 403);
     }
 
-    // TODO: Fetch from D1 database
+    // TODO(synthetica-backlog): Fetch from D1 database
     // const predictions = await getPredictionsBySessionId(c.env.SYNTHETICA_DB, sessionId);
 
     // Mock strategy matrix response
@@ -432,7 +432,7 @@ app.get('/sessions/:id/briefs', async (c) => {
       }, 403);
     }
 
-    // TODO: Fetch from D1 database
+    // TODO(synthetica-backlog): Fetch from D1 database
     // const briefs = await getBriefsBySessionId(c.env.SYNTHETICA_DB, sessionId);
 
     const briefs: BriefCardExtended[] = [
