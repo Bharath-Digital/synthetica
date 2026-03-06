@@ -14,7 +14,7 @@ API_VERSION = "v1"
 [[d1_databases]]
 binding = "DB"
 database_name = "synthetica-d1"
-database_id = "YOUR_D1_DATABASE_ID"  # Set via: wrangler d1 create synthetica-d1
+database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 
 # R2 Storage binding (CISE packs, media assets)
 [[r2_buckets]]
@@ -39,7 +39,7 @@ name = "synthetica-api-staging"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "synthetica-d1-staging"
-database_id = "YOUR_STAGING_D1_DATABASE_ID"
+database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 
 [[env.staging.r2_buckets]]
 binding = "ASSETS"
@@ -57,7 +57,7 @@ routes = [
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "synthetica-d1"
-database_id = "YOUR_D1_DATABASE_ID"
+database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 
 [[env.production.r2_buckets]]
 binding = "ASSETS"

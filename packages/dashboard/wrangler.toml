@@ -1,35 +1,18 @@
 # Synthetica Dashboard - Cloudflare Pages Configuration
-# Next.js 15 dashboard deployed via OpenNext.js for Cloudflare
+# Next.js 15 dashboard deployed as static site
 
 name = "synthetica-dashboard"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
-# OpenNext.js build output directory
-pages_build_output_dir = ".open-next/assets"
-
 # Static environment variables
 [vars]
-NEXT_PUBLIC_API_URL = "https://api.synthetica.in"
+NEXT_PUBLIC_API_URL = "https://synthetica-api.ashwinsokke.workers.dev"
 
-# Secrets (set via Cloudflare Pages dashboard or wrangler pages secret):
-# - NEXT_PUBLIC_SUPABASE_URL: Supabase project URL
-# - NEXT_PUBLIC_SUPABASE_ANON_KEY: Supabase anonymous key
+# Preview environment
+[env.preview.vars]
+NEXT_PUBLIC_API_URL = "https://synthetica-api.ashwinsokke.workers.dev"
 
-# ============================================
-# Staging Environment
-# ============================================
-[env.staging]
-name = "synthetica-dashboard-staging"
-
-[env.staging.vars]
-NEXT_PUBLIC_API_URL = "https://api-staging.synthetica.in"
-
-# ============================================
-# Production Environment
-# ============================================
-[env.production]
-name = "synthetica-dashboard"
-
+# Production environment
 [env.production.vars]
-NEXT_PUBLIC_API_URL = "https://api.synthetica.in"
+NEXT_PUBLIC_API_URL = "https://synthetica-api.ashwinsokke.workers.dev"

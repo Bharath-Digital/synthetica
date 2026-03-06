@@ -1,10 +1,8 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // Enable edge runtime for Cloudflare Pages
-  experimental: {
-    // Optimize for edge deployment
-  },
+  // Static export for Cloudflare Pages
+  output: 'export',
 
   // Transpile shared package
   transpilePackages: ['@synthetica/shared'],
