@@ -1,6 +1,6 @@
 /**
  * CISE Scrapers - Entry Point
- * E-commerce review scrapers for Category Intelligence Source Engine
+ * E-commerce review and social media scrapers for Category Intelligence Source Engine
  */
 
 import type { CISESource } from '@synthetica/shared';
@@ -16,14 +16,55 @@ import {
   type FlipkartScraperConfig,
   type FlipkartScraperResult,
 } from './flipkart.js';
+import {
+  scrapeQuora,
+  scrapeQuoraMultiple,
+  type QuoraAnswer,
+  type QuoraScraperResult,
+} from './quora.js';
+import {
+  TwitterScraper,
+  createTwitterScraper,
+  scrapeTwitter,
+  scrapeTwitterForCategory,
+  type TwitterScraperConfig,
+  type TwitterScraperResult,
+  type ScrapedTweet,
+} from './twitter.js';
+import {
+  ShareChatScraper,
+  createShareChatScraper,
+  scrapeShareChat,
+  type ShareChatScraperConfig,
+  type ShareChatScraperResult,
+  type ShareChatPost,
+  type ShareChatLanguage,
+} from './sharechat.js';
 import { type ScrapedReview, clearDeduplicationCache } from './utils.js';
 
-// Re-export scrapers
+// Re-export e-commerce scrapers
 export {
   scrapeAmazonReviews,
   scrapeAmazonCategory,
   scrapeFlipkartReviews,
   scrapeFlipkartCategory,
+};
+
+// Re-export forum scrapers
+export {
+  scrapeQuora,
+  scrapeQuoraMultiple,
+};
+
+// Re-export social media scrapers
+export {
+  TwitterScraper,
+  createTwitterScraper,
+  scrapeTwitter,
+  scrapeTwitterForCategory,
+  ShareChatScraper,
+  createShareChatScraper,
+  scrapeShareChat,
 };
 
 // Re-export types
@@ -32,6 +73,15 @@ export type {
   AmazonScraperResult,
   FlipkartScraperConfig,
   FlipkartScraperResult,
+  QuoraAnswer,
+  QuoraScraperResult,
+  TwitterScraperConfig,
+  TwitterScraperResult,
+  ScrapedTweet,
+  ShareChatScraperConfig,
+  ShareChatScraperResult,
+  ShareChatPost,
+  ShareChatLanguage,
   ScrapedReview,
 };
 

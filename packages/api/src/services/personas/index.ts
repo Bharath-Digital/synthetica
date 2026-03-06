@@ -50,3 +50,18 @@ export type {
   JuryAssemblyResult,
   DiversityBreakdown,
 } from './jury.js';
+
+// Multilingual
+export { MultilingualPersonaManager } from './multilingual.js';
+export type {
+  IndianLanguage,
+  LanguageProfile,
+  CodeSwitchPattern,
+  CulturalEvent,
+  CulturalProfile,
+  MultilingualPersona,
+  MediaDiet,
+  TranslatedEvaluation,
+  MultilingualDemographics,
+  MultilingualOptions,
+} from './multilingual.js';
