@@ -14,6 +14,8 @@ export interface Env {
   // Environment variables
   NEON_URL: string;
   SUPABASE_JWT_SECRET: string;
+  ANTHROPIC_API_KEY: string;
+  OPENAI_API_KEY?: string;
   API_VERSION: string;
 }
 

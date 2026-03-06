@@ -1,8 +1,74 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { INDIAN_STATES, NCCS_CLASSES, NCCS_DESCRIPTIONS } from '@synthetica/shared';
 import type { NCCSClass } from '@synthetica/shared';
+import { getPopulationWeights } from '@/lib/api';
+import type { PopulationWeightMatrix } from '@/lib/api';
+import { MOCK_POPULATION_WEIGHTS } from '@/lib/mocks/demographics';
+
+// ============================================================================
+// DATA FETCHING HOOK
+// ============================================================================
+
+interface DemographicsPageData {
+  populationWeights: PopulationWeightMatrix | null;
+  isLoading: boolean;
+  isUsingMockData: boolean;
+}
+
+function useDemographicsData(category: string, geo: string): DemographicsPageData {
+  const [data, setData] = useState<DemographicsPageData>({
+    populationWeights: null,
+    isLoading: true,
+    isUsingMockData: true,
+  });
+
+  useEffect(() => {
+    async function fetchData() {
+      setData((prev) => ({ ...prev, isLoading: true }));
+
+      try {
+        const response = await getPopulationWeights(category, geo);
+
+        if (response.success && response.data) {
+          setData({
+            populationWeights: response.data,
+            isLoading: false,
+            isUsingMockData: false,
+          });
+        } else {
+          // API call failed - use mock data
+          setData({
+            populationWeights: {
+              ...MOCK_POPULATION_WEIGHTS,
+              category,
+              geo,
+            },
+            isLoading: false,
+            isUsingMockData: true,
+          });
+        }
+      } catch {
+        // Network error - fall back to mock data
+        console.warn('Demographics API unavailable, using mock data');
+        setData({
+          populationWeights: {
+            ...MOCK_POPULATION_WEIGHTS,
+            category,
+            geo,
+          },
+          isLoading: false,
+          isUsingMockData: true,
+        });
+      }
+    }
+
+    fetchData();
+  }, [category, geo]);
+
+  return data;
+}
 
 // NCCS color palette - warm tinted for chart consistency
 const NCCS_COLORS: Record<NCCSClass, string> = {
@@ -526,6 +592,9 @@ export default function DemographicsPage() {
   const [selectedState, setSelectedState] = useState<string>(INDIAN_STATES[0]);
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
 
+  // Fetch population weights from API with mock fallback
+  const { isLoading, isUsingMockData } = useDemographicsData('health_supplements', selectedState);
+
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: 'overview', label: 'Overview' },
     { key: 'spending', label: 'Spending' },
@@ -534,14 +603,30 @@ export default function DemographicsPage() {
     { key: 'personas', label: 'Personas' },
   ];
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen p-6 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin w-8 h-8 border-2 border-[var(--color-primary)] border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-[var(--color-text-secondary)]">Loading demographics data...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen p-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
         <div>
           <h1 className="font-display text-3xl font-medium tracking-tight text-gradient">Demographics Intelligence</h1>
-          <p className="text-[var(--color-text-secondary)] mt-1">
+          <p className="text-[var(--color-text-secondary)] mt-1 flex items-center gap-2">
             HCES, TRAI, and RBI data for Indian consumer insights
+            {isUsingMockData && (
+              <span className="px-2 py-0.5 text-xs bg-[var(--color-warning-subtle)] text-[var(--color-warning)] rounded">
+                Demo Mode
+              </span>
+            )}
           </p>
         </div>
         <select

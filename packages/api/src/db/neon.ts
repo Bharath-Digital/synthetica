@@ -1,4 +1,4 @@
-import { neon, neonConfig } from '@neondatabase/serverless';
+import { neon, neonConfig, NeonQueryFunction } from '@neondatabase/serverless';
 import type {
   CISESource,
   CISEExtraction,
@@ -11,6 +11,334 @@ import type {
 
 // Configure Neon for Cloudflare Workers
 neonConfig.fetchConnectionCache = true;
+
+// ============================================================================
+// New Schema Types
+// ============================================================================
+
+export interface DemographicHCESRecord {
+  id: number;
+  state: string;
+  ruralUrban: 'rural' | 'urban';
+  nccsClass: string | null;
+  category: string;
+  avgMonthlySpend: number | null;
+  householdCount: number | null;
+  incomeDecile: number | null;
+  createdAt: string;
+}
+
+export interface CISEPackRecord {
+  id: string;
+  brandId: string;
+  category: string;
+  status: string;
+  sourceCounts: Record<string, number>;
+  packData: Record<string, unknown>;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface CISEExtractionRecord {
+  id: string;
+  packId: string;
+  sourceType: string;
+  sourceUrl: string | null;
+  rawContent: string | null;
+  extractedData: Record<string, unknown>;
+  sentimentScores: Record<string, number>;
+  createdAt: string;
+}
+
+export interface PredictionResultRecord {
+  id: string;
+  sessionId: string;
+  conceptScores: Record<string, number>;
+  executionScores: Record<string, number>;
+  juryVotes: Array<{ personaId: string; vote: string; reasoning: string }>;
+  finalScore: number | null;
+  confidence: number | null;
+  createdAt: string;
+}
+
+// Schema SQL (embedded for runtime execution)
+const SCHEMA_SQL = `
+-- Demographics tables
+CREATE TABLE IF NOT EXISTS demographic_hces (
+  id SERIAL PRIMARY KEY,
+  state TEXT NOT NULL,
+  rural_urban TEXT NOT NULL CHECK (rural_urban IN ('rural', 'urban')),
+  nccs_class TEXT,
+  category TEXT NOT NULL,
+  avg_monthly_spend NUMERIC(10,2),
+  household_count INTEGER,
+  income_decile INTEGER CHECK (income_decile BETWEEN 1 AND 10),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_hces_cat ON demographic_hces(category);
+CREATE INDEX IF NOT EXISTS idx_hces_state ON demographic_hces(state);
+
+CREATE TABLE IF NOT EXISTS demographic_tgi (
+  id SERIAL PRIMARY KEY,
+  age_group TEXT NOT NULL,
+  gender TEXT NOT NULL,
+  nccs_class TEXT,
+  geography TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  time_spent_min NUMERIC(6,1),
+  content_preference TEXT,
+  ad_receptivity_score NUMERIC(5,2),
+  brand_data JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_tgi_platform ON demographic_tgi(platform);
+
+CREATE TABLE IF NOT EXISTS demographic_telecom (
+  id SERIAL PRIMARY KEY,
+  telecom_circle TEXT NOT NULL,
+  urban_tele_density NUMERIC(6,2),
+  rural_tele_density NUMERIC(6,2),
+  wireless_subscribers BIGINT,
+  avg_data_usage_gb NUMERIC(6,2),
+  device_tier TEXT,
+  fiveg_penetration NUMERIC(5,2),
+  quarter TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- CISE tables
+CREATE TABLE IF NOT EXISTS cise_packs (
+  id TEXT PRIMARY KEY,
+  brand_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  status TEXT DEFAULT 'building',
+  source_counts JSONB DEFAULT '{}',
+  pack_data JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  completed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_cise_brand ON cise_packs(brand_id);
+
+CREATE TABLE IF NOT EXISTS cise_extractions (
+  id TEXT PRIMARY KEY,
+  pack_id TEXT NOT NULL REFERENCES cise_packs(id),
+  source_type TEXT NOT NULL,
+  source_url TEXT,
+  raw_content TEXT,
+  extracted_data JSONB DEFAULT '{}',
+  sentiment_scores JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_extract_pack ON cise_extractions(pack_id);
+
+-- Ad reception tables
+CREATE TABLE IF NOT EXISTS ad_reception_format_prefs (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  format_type TEXT NOT NULL,
+  sentiment_score NUMERIC(6,2),
+  trust_level TEXT CHECK (trust_level IN ('high', 'medium', 'low')),
+  platform TEXT,
+  demographic_skew JSONB DEFAULT '{}',
+  quotes JSONB DEFAULT '[]',
+  source_count INTEGER DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ad_reception_fatigue (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  fatigue_trigger TEXT NOT NULL,
+  severity TEXT CHECK (severity IN ('critical', 'high', 'medium', 'low')),
+  platform TEXT,
+  frequency INTEGER DEFAULT 0,
+  trending TEXT DEFAULT 'stable' CHECK (trending IN ('increasing', 'stable', 'decreasing')),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ad_reception_cultural (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  sensitivity TEXT NOT NULL,
+  severity TEXT CHECK (severity IN ('major', 'minor')),
+  regional_skew JSONB DEFAULT '{}',
+  recommendation TEXT CHECK (recommendation IN ('avoid', 'handle_with_care', 'leverage')),
+  quotes JSONB DEFAULT '[]',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Persona & prediction tables
+CREATE TABLE IF NOT EXISTS persona_panels (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  personas JSONB DEFAULT '[]',
+  weights JSONB DEFAULT '{}',
+  demographic_calibration JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS prediction_results (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  concept_scores JSONB DEFAULT '{}',
+  execution_scores JSONB DEFAULT '{}',
+  jury_votes JSONB DEFAULT '[]',
+  final_score NUMERIC(5,2),
+  confidence NUMERIC(5,4),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_pred_session ON prediction_results(session_id);
+`;
+
+/**
+ * Initialize the Neon database schema
+ * Executes CREATE TABLE IF NOT EXISTS statements for all tables
+ */
+export async function initializeNeonSchema(connectionString: string): Promise<void> {
+  const sql = neon(connectionString);
+
+  // Split by statement and execute each (Neon doesn't support multi-statement)
+  const statements = SCHEMA_SQL
+    .split(';')
+    .map(s => s.trim())
+    .filter(s => s.length > 0 && !s.startsWith('--'));
+
+  for (const statement of statements) {
+    await sql(statement);
+  }
+}
+
+// ============================================================================
+// Standalone CRUD Helper Functions
+// ============================================================================
+
+/**
+ * Insert multiple HCES demographic records
+ */
+export async function insertDemographicHCES(
+  sql: NeonQueryFunction<false, false>,
+  data: Array<Omit<DemographicHCESRecord, 'id' | 'createdAt'>>
+): Promise<number[]> {
+  const ids: number[] = [];
+
+  for (const record of data) {
+    const result = await sql`
+      INSERT INTO demographic_hces (state, rural_urban, nccs_class, category, avg_monthly_spend, household_count, income_decile)
+      VALUES (${record.state}, ${record.ruralUrban}, ${record.nccsClass}, ${record.category}, ${record.avgMonthlySpend}, ${record.householdCount}, ${record.incomeDecile})
+      RETURNING id
+    `;
+    if (result[0]?.id) {
+      ids.push(Number(result[0].id));
+    }
+  }
+
+  return ids;
+}
+
+/**
+ * Get demographic HCES records by category
+ */
+export async function getDemographicsByCategory(
+  sql: NeonQueryFunction<false, false>,
+  category: string
+): Promise<DemographicHCESRecord[]> {
+  const rows = await sql`
+    SELECT * FROM demographic_hces WHERE category = ${category} ORDER BY state, rural_urban
+  `;
+
+  return rows.map((row) => ({
+    id: Number(row['id']),
+    state: String(row['state']),
+    ruralUrban: row['rural_urban'] as 'rural' | 'urban',
+    nccsClass: row['nccs_class'] as string | null,
+    category: String(row['category']),
+    avgMonthlySpend: row['avg_monthly_spend'] ? Number(row['avg_monthly_spend']) : null,
+    householdCount: row['household_count'] ? Number(row['household_count']) : null,
+    incomeDecile: row['income_decile'] ? Number(row['income_decile']) : null,
+    createdAt: String(row['created_at']),
+  }));
+}
+
+/**
+ * Insert a CISE pack record
+ */
+export async function insertCISEPack(
+  sql: NeonQueryFunction<false, false>,
+  pack: Omit<CISEPackRecord, 'createdAt' | 'completedAt'>
+): Promise<string> {
+  await sql`
+    INSERT INTO cise_packs (id, brand_id, category, status, source_counts, pack_data)
+    VALUES (${pack.id}, ${pack.brandId}, ${pack.category}, ${pack.status}, ${JSON.stringify(pack.sourceCounts)}, ${JSON.stringify(pack.packData)})
+    ON CONFLICT (id) DO UPDATE SET
+      status = EXCLUDED.status,
+      source_counts = EXCLUDED.source_counts,
+      pack_data = EXCLUDED.pack_data
+  `;
+  return pack.id;
+}
+
+/**
+ * Get CISE pack by brand ID
+ */
+export async function getCISEPackByBrandId(
+  sql: NeonQueryFunction<false, false>,
+  brandId: string
+): Promise<CISEPackRecord | null> {
+  const rows = await sql`
+    SELECT * FROM cise_packs WHERE brand_id = ${brandId} ORDER BY created_at DESC LIMIT 1
+  `;
+
+  const row = rows[0];
+  if (!row) return null;
+
+  return {
+    id: String(row['id']),
+    brandId: String(row['brand_id']),
+    category: String(row['category']),
+    status: String(row['status']),
+    sourceCounts: (row['source_counts'] as Record<string, number>) ?? {},
+    packData: (row['pack_data'] as Record<string, unknown>) ?? {},
+    createdAt: String(row['created_at']),
+    completedAt: row['completed_at'] ? String(row['completed_at']) : null,
+  };
+}
+
+/**
+ * Insert a prediction result record
+ */
+export async function insertPredictionResult(
+  sql: NeonQueryFunction<false, false>,
+  result: Omit<PredictionResultRecord, 'createdAt'>
+): Promise<string> {
+  await sql`
+    INSERT INTO prediction_results (id, session_id, concept_scores, execution_scores, jury_votes, final_score, confidence)
+    VALUES (${result.id}, ${result.sessionId}, ${JSON.stringify(result.conceptScores)}, ${JSON.stringify(result.executionScores)}, ${JSON.stringify(result.juryVotes)}, ${result.finalScore}, ${result.confidence})
+  `;
+  return result.id;
+}
+
+/**
+ * Get prediction results by session ID
+ */
+export async function getPredictionsBySessionId(
+  sql: NeonQueryFunction<false, false>,
+  sessionId: string
+): Promise<PredictionResultRecord[]> {
+  const rows = await sql`
+    SELECT * FROM prediction_results WHERE session_id = ${sessionId} ORDER BY final_score DESC NULLS LAST
+  `;
+
+  return rows.map((row) => ({
+    id: String(row['id']),
+    sessionId: String(row['session_id']),
+    conceptScores: (row['concept_scores'] as Record<string, number>) ?? {},
+    executionScores: (row['execution_scores'] as Record<string, number>) ?? {},
+    juryVotes: (row['jury_votes'] as Array<{ personaId: string; vote: string; reasoning: string }>) ?? [],
+    finalScore: row['final_score'] ? Number(row['final_score']) : null,
+    confidence: row['confidence'] ? Number(row['confidence']) : null,
+    createdAt: String(row['created_at']),
+  }));
+}
 
 export function createNeonClient(connectionString: string) {
   const sql = neon(connectionString);

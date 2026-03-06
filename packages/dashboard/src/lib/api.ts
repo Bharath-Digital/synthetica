@@ -8,41 +8,166 @@ import type {
   BuildCISEPackInput,
   ShadowReport,
   AssetUploadResponse,
+  Prediction,
+  BriefCard,
 } from '@synthetica/shared';
 import { getAccessToken } from './supabase';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  'https://synthetica-api.ashwinsokke.workers.dev'
+).replace(/\/$/, '');
+
+export interface StrategyMatrixData {
+  sessionId?: string;
+  predictions?: Prediction[];
+  summary?: {
+    totalCells?: number;
+    avgScore?: number;
+    topPerformer?: Prediction;
+    consensusRate?: number;
+  };
+}
+
+export interface StrategyBrief extends BriefCard {
+  id: string;
+  angle: string;
+  format: string;
+  personaType: string;
+  score: number;
+  percentileRank: number;
+}
+
+export interface StrategyInsight {
+  id: string;
+  type: 'recommendation' | 'warning' | 'opportunity';
+  priority: 'high' | 'medium' | 'low';
+  title: string;
+  description: string;
+  supportingData: Array<{
+    metric: string;
+    value: number;
+    benchmark: number;
+  }>;
+  suggestedActions: string[];
+}
+
+export interface PopulationWeightEntry {
+  nccs: string;
+  weight: number;
+  urbanRuralRatio: number;
+  digitalAccess: number;
+  spendingPower: number;
+}
+
+export interface PopulationWeightMatrix {
+  category: string;
+  geo: string;
+  entries: PopulationWeightEntry[];
+  biasCorrections: Array<{
+    segment: string;
+    reason: string;
+    multiplier: number;
+  }>;
+  computedAt: string;
+}
+
+export interface ShadowCampaignData {
+  id: string;
+  name: string;
+  status: string;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  ctr: number;
+  cpc: number;
+  roas: number;
+  [key: string]: unknown;
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Network request failed';
+}
+
+async function fetchApiFromEndpoints<T>(
+  endpoints: string[],
+  options: RequestInit = {}
+): Promise<ApiResponse<T>> {
+  let lastError = 'Request failed';
+
+  for (const endpoint of endpoints) {
+    const response = await fetchApi<T>(endpoint, options);
+    if (response.success) {
+      return response;
+    }
+
+    lastError = response.error;
+  }
+
+  return {
+    success: false,
+    error: lastError,
+  };
+}
 
 async function fetchApi<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<ApiResponse<T>> {
-  const token = await getAccessToken();
+  try {
+    const token = await getAccessToken();
+    const headers: HeadersInit = {
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(options.headers || {}),
+    };
 
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {}),
-  };
+    if (token) {
+      (headers as Record<string, string>).Authorization = `Bearer ${token}`;
+    }
 
-  if (token) {
-    (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`;
-  }
+    const response = await fetch(`${API_URL}${endpoint}`, {
+      ...options,
+      headers,
+    });
 
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+    const contentType = response.headers.get('content-type') ?? '';
+    const data = contentType.includes('application/json')
+      ? await response.json()
+      : null;
 
-  const data = await response.json();
+    if (!response.ok) {
+      return {
+        success: false,
+        error:
+          data &&
+          typeof data === 'object' &&
+          'error' in data &&
+          typeof data.error === 'string'
+            ? data.error
+            : `HTTP error ${response.status}`,
+      };
+    }
 
-  if (!response.ok) {
+    if (
+      data &&
+      typeof data === 'object' &&
+      'success' in data &&
+      typeof data.success === 'boolean'
+    ) {
+      return data as ApiResponse<T>;
+    }
+
+    return {
+      success: true,
+      data: data as T,
+    };
+  } catch (error) {
     return {
       success: false,
-      error: data.error || `HTTP error ${response.status}`,
+      error: getErrorMessage(error),
     };
   }
-
-  return data;
 }
 
 // ============================================
@@ -73,23 +198,44 @@ export async function createBrand(
 export async function createStrategySession(
   input: CreateSessionInput
 ): Promise<ApiResponse<StrategySession>> {
-  return fetchApi<StrategySession>('/api/v1/strategy/session', {
+  return fetchApi<StrategySession>('/api/v1/strategy/sessions', {
     method: 'POST',
     body: JSON.stringify(input),
   });
 }
 
+export async function getStrategySessions(): Promise<ApiResponse<StrategySession[]>> {
+  return fetchApi<StrategySession[]>('/api/v1/strategy/sessions');
+}
+
 export async function getStrategySession(
   id: string
 ): Promise<ApiResponse<StrategySession>> {
-  return fetchApi<StrategySession>(`/api/v1/strategy/${id}`);
+  return fetchApi<StrategySession>(`/api/v1/strategy/sessions/${id}`);
 }
 
-export async function getStrategyMatrix(sessionId: string) {
-  return fetchApi<{
-    sessionId: string;
-    predictions: import('@synthetica/shared').Prediction[];
-  }>(`/api/v1/strategy/${sessionId}/matrix`);
+export async function getStrategyMatrix(
+  sessionId: string
+): Promise<ApiResponse<StrategyMatrixData>> {
+  return fetchApi<StrategyMatrixData>(
+    `/api/v1/strategy/sessions/${sessionId}/matrix`
+  );
+}
+
+export async function getStrategyBriefs(
+  sessionId: string
+): Promise<ApiResponse<StrategyBrief[]>> {
+  return fetchApi<StrategyBrief[]>(
+    `/api/v1/strategy/sessions/${sessionId}/briefs`
+  );
+}
+
+export async function getStrategyInsights(
+  sessionId: string
+): Promise<ApiResponse<StrategyInsight[]>> {
+  return fetchApi<StrategyInsight[]>(
+    `/api/v1/strategy/sessions/${sessionId}/insights`
+  );
 }
 
 // ============================================
@@ -153,6 +299,38 @@ export async function getShadowReport(
   return fetchApi<ShadowReport>(url);
 }
 
+export async function getShadowCampaigns(
+  brandId?: string
+): Promise<ApiResponse<ShadowCampaignData[] | { campaigns: ShadowCampaignData[] }>> {
+  const params = new URLSearchParams();
+  if (brandId) {
+    params.set('brandId', brandId);
+  }
+
+  const queryString = params.toString();
+  const url = `/api/v1/shadow/campaigns${queryString ? `?${queryString}` : ''}`;
+
+  return fetchApi<ShadowCampaignData[] | { campaigns: ShadowCampaignData[] }>(
+    url
+  );
+}
+
+export async function getPopulationWeights(
+  category: string,
+  geo: string
+): Promise<ApiResponse<PopulationWeightMatrix>> {
+  const params = new URLSearchParams({
+    category,
+    geo,
+    state: geo,
+  });
+
+  return fetchApiFromEndpoints<PopulationWeightMatrix>([
+    `/api/v1/demographics/population-weights?${params.toString()}`,
+    `/api/v1/demographics/weights/${encodeURIComponent(category)}/${encodeURIComponent(geo)}`,
+  ]);
+}
+
 // ============================================
 // Assets API
 // ============================================
@@ -160,20 +338,24 @@ export async function getShadowReport(
 export async function uploadAsset(
   file: File
 ): Promise<ApiResponse<AssetUploadResponse>> {
-  const token = await getAccessToken();
+  try {
+    const token = await getAccessToken();
+    const formData = new FormData();
+    formData.append('file', file);
 
-  const formData = new FormData();
-  formData.append('file', file);
+    const response = await fetch(`${API_URL}/api/v1/assets/upload`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
 
-  const response = await fetch(`${API_URL}/api/v1/assets/upload`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    body: formData,
-  });
-
-  return response.json();
+    return response.json();
+  } catch (error) {
+    return {
+      success: false,
+      error: getErrorMessage(error),
+    };
+  }
 }
 
 // ============================================
