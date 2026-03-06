@@ -1,0 +1,254 @@
+import type { PlanTier, SessionType, SourceType, ExtractionType } from './types.js';
+
+// ============================================
+// Plan Tiers & Credits
+// ============================================
+
+export const PLAN_TIERS: Record<PlanTier, {
+  name: string;
+  priceInr: number;
+  sessionCredits: number;
+  features: string[];
+}> = {
+  intelligence: {
+    name: 'Intelligence',
+    priceInr: 0,
+    sessionCredits: 10,
+    features: [
+      'CISE category packs',
+      'Basic strategy sessions',
+      'Up to 2 brands',
+    ],
+  },
+  operator: {
+    name: 'Operator',
+    priceInr: 15000,
+    sessionCredits: 50,
+    features: [
+      'Everything in Intelligence',
+      'Full strategy matrix',
+      'Jury consensus scoring',
+      'Up to 10 brands',
+      'Shadow mode (read-only)',
+    ],
+  },
+  orchestrator: {
+    name: 'Orchestrator',
+    priceInr: 50000,
+    sessionCredits: 200,
+    features: [
+      'Everything in Operator',
+      'Unlimited brands',
+      'Shadow mode (full access)',
+      'Brief card generation',
+      'Performance calibration',
+      'API access',
+    ],
+  },
+};
+
+export const SESSION_CREDIT_COSTS: Record<SessionType, number> = {
+  full_strategy: 5,
+  angle_test: 2,
+  format_test: 2,
+  jury_only: 1,
+};
+
+// ============================================
+// Supported Categories
+// ============================================
+
+export const SUPPORTED_CATEGORIES = [
+  'automotive',
+  'beauty',
+  'consumer_electronics',
+  'education',
+  'fashion',
+  'finance',
+  'fitness',
+  'food_beverage',
+  'gaming',
+  'health',
+  'home_decor',
+  'insurance',
+  'jewelry',
+  'kitchen_appliances',
+  'luggage',
+  'mobile_apps',
+  'personal_care',
+  'real_estate',
+  'retail',
+  'saas',
+  'sports',
+  'telecom',
+  'travel',
+] as const;
+
+export type SupportedCategory = typeof SUPPORTED_CATEGORIES[number];
+
+// ============================================
+// Supported Ad Formats
+// ============================================
+
+export const SUPPORTED_FORMATS = [
+  'static_image',
+  'carousel',
+  'video_15s',
+  'video_30s',
+  'video_60s',
+  'story',
+  'reel',
+  'collection',
+  'lead_form',
+  'instant_experience',
+] as const;
+
+export type SupportedFormat = typeof SUPPORTED_FORMATS[number];
+
+export const FORMAT_LABELS: Record<typeof SUPPORTED_FORMATS[number], string> = {
+  static_image: 'Static Image',
+  carousel: 'Carousel',
+  video_15s: 'Video (15s)',
+  video_30s: 'Video (30s)',
+  video_60s: 'Video (60s)',
+  story: 'Story',
+  reel: 'Reel',
+  collection: 'Collection',
+  lead_form: 'Lead Form',
+  instant_experience: 'Instant Experience',
+};
+
+// ============================================
+// Indian Geos
+// ============================================
+
+export const INDIAN_STATES = [
+  'andhra_pradesh',
+  'arunachal_pradesh',
+  'assam',
+  'bihar',
+  'chhattisgarh',
+  'goa',
+  'gujarat',
+  'haryana',
+  'himachal_pradesh',
+  'jharkhand',
+  'karnataka',
+  'kerala',
+  'madhya_pradesh',
+  'maharashtra',
+  'manipur',
+  'meghalaya',
+  'mizoram',
+  'nagaland',
+  'odisha',
+  'punjab',
+  'rajasthan',
+  'sikkim',
+  'tamil_nadu',
+  'telangana',
+  'tripura',
+  'uttar_pradesh',
+  'uttarakhand',
+  'west_bengal',
+  'delhi',
+] as const;
+
+export const METRO_CITIES = [
+  'mumbai',
+  'delhi',
+  'bangalore',
+  'hyderabad',
+  'chennai',
+  'kolkata',
+  'pune',
+  'ahmedabad',
+] as const;
+
+export const TIER2_CITIES = [
+  'jaipur',
+  'lucknow',
+  'kanpur',
+  'nagpur',
+  'indore',
+  'bhopal',
+  'patna',
+  'vadodara',
+  'coimbatore',
+  'kochi',
+  'visakhapatnam',
+  'chandigarh',
+] as const;
+
+// ============================================
+// CISE Source Types
+// ============================================
+
+export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
+  review: 'Product Review',
+  forum: 'Forum Discussion',
+  social: 'Social Media',
+  news: 'News Article',
+  survey: 'Survey Response',
+  report: 'Industry Report',
+};
+
+export const EXTRACTION_TYPE_LABELS: Record<ExtractionType, string> = {
+  pain_point: 'Pain Point',
+  desire: 'Desire',
+  objection: 'Objection',
+  trigger: 'Purchase Trigger',
+  language_pattern: 'Language Pattern',
+  competitor_mention: 'Competitor Mention',
+};
+
+// ============================================
+// NCCS Classes (India)
+// ============================================
+
+export const NCCS_CLASSES = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2', 'D', 'E1', 'E2'] as const;
+export type NCCSClass = typeof NCCS_CLASSES[number];
+
+export const NCCS_DESCRIPTIONS: Record<NCCSClass, string> = {
+  A1: 'Urban Elite (Top 1%)',
+  A2: 'Upper Middle (Top 5%)',
+  A3: 'Middle Upper (Top 10%)',
+  B1: 'Middle (15-20%)',
+  B2: 'Lower Middle (20-30%)',
+  C1: 'Aspirational Urban',
+  C2: 'Mass Urban',
+  D: 'Urban Lower',
+  E1: 'Rural Upper',
+  E2: 'Rural Mass',
+};
+
+// ============================================
+// API Configuration
+// ============================================
+
+export const API_VERSION = 'v1';
+export const DEFAULT_PAGE_SIZE = 20;
+export const MAX_PAGE_SIZE = 100;
+
+export const RATE_LIMITS = {
+  default: { requests: 100, windowMs: 60000 },
+  auth: { requests: 10, windowMs: 60000 },
+  cise: { requests: 5, windowMs: 60000 },
+  strategy: { requests: 10, windowMs: 60000 },
+} as const;
+
+// ============================================
+// Jury Configuration
+// ============================================
+
+export const JURY_SIZES = [25, 50, 100, 200, 500] as const;
+export const DEFAULT_JURY_SIZE = 100;
+export const MIN_CONSENSUS_THRESHOLD = 0.6;
+
+// ============================================
+// Session Defaults
+// ============================================
+
+export const DEFAULT_ANGLES_COUNT = 5;
+export const DEFAULT_FORMATS: typeof SUPPORTED_FORMATS[number][] = ['static_image', 'carousel', 'video_15s'];
+export const DEFAULT_PERSONAS_COUNT = 10;

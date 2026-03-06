@@ -1,0 +1,31 @@
+name = "synthetica-api"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+API_VERSION = "v1"
+
+# D1 Database binding
+[[d1_databases]]
+binding = "SYNTHETICA_DB"
+database_name = "synthetica-db"
+database_id = "YOUR_D1_DATABASE_ID"  # Replace after running: wrangler d1 create synthetica-db
+
+# R2 Storage binding
+[[r2_buckets]]
+binding = "SYNTHETICA_ASSETS"
+bucket_name = "synthetica-assets"
+
+# Environment variables (set via wrangler secret)
+# NEON_URL - Neon PostgreSQL connection string
+# SUPABASE_JWT_SECRET - Supabase JWT verification secret
+
+[env.production]
+name = "synthetica-api"
+routes = [
+  { pattern = "api.synthetica.bharathdigital.com", custom_domain = true }
+]
+
+[env.staging]
+name = "synthetica-api-staging"
