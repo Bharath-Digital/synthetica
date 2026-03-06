@@ -14,6 +14,8 @@ import ciseRoutes from './routes/cise.js';
 import strategyRoutes from './routes/strategy.js';
 import shadowRoutes from './routes/shadow.js';
 import assetsRoutes from './routes/assets.js';
+import demographicsRoutes from './routes/demographics.js';
+import personasRoutes from './routes/personas.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -48,6 +50,8 @@ app.use('/api/v1/cise/*', authMiddleware);
 app.use('/api/v1/strategy/*', authMiddleware);
 app.use('/api/v1/shadow/*', authMiddleware);
 app.use('/api/v1/assets/*', authMiddleware);
+app.use('/api/v1/demographics/*', authMiddleware);
+app.use('/api/v1/personas/*', authMiddleware);
 
 // Mount routes
 app.route('/api/v1/brands', brandsRoutes);
@@ -55,6 +59,8 @@ app.route('/api/v1/cise', ciseRoutes);
 app.route('/api/v1/strategy', strategyRoutes);
 app.route('/api/v1/shadow', shadowRoutes);
 app.route('/api/v1/assets', assetsRoutes);
+app.route('/api/v1/demographics', demographicsRoutes);
+app.route('/api/v1/personas', personasRoutes);
 
 // 404 handler
 app.notFound((c) => {

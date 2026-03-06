@@ -1,194 +1,562 @@
 'use client';
 
-export default function ShadowPage() {
+import { useState } from 'react';
+
+// ============================================================================
+// TYPES
+// ============================================================================
+
+interface ShadowPrediction {
+  id: string;
+  campaignName: string;
+  adSetName: string;
+  predictedScore: number;
+  actualScore: number;
+  accuracy: number;
+  status: 'accurate' | 'close' | 'off';
+  date: string;
+}
+
+interface CalibrationEntry {
+  personaName: string;
+  previousWeight: number;
+  newWeight: number;
+  change: number;
+  reason: string;
+}
+
+interface SelfCompetitionAlert {
+  id: string;
+  severity: 'high' | 'medium' | 'low';
+  overlapType: string;
+  existingCampaign: string;
+  newCampaign: string;
+  overlapPct: number;
+  recommendation: string;
+}
+
+// ============================================================================
+// MOCK DATA - Indian Health Supplement Campaigns
+// ============================================================================
+
+const MOCK_SHADOW_PREDICTIONS: ShadowPrediction[] = [
+  {
+    id: 'sp-001',
+    campaignName: 'Ashwagandha Immunity Q4',
+    adSetName: 'Urban Professionals 25-40',
+    predictedScore: 78,
+    actualScore: 82,
+    accuracy: 95,
+    status: 'accurate',
+    date: '2024-01-15',
+  },
+  {
+    id: 'sp-002',
+    campaignName: 'Ashwagandha Immunity Q4',
+    adSetName: 'Fitness Enthusiasts Metro',
+    predictedScore: 85,
+    actualScore: 79,
+    accuracy: 93,
+    status: 'accurate',
+    date: '2024-01-15',
+  },
+  {
+    id: 'sp-003',
+    campaignName: 'Chyawanprash Winter Push',
+    adSetName: 'Families North India',
+    predictedScore: 72,
+    actualScore: 68,
+    accuracy: 94,
+    status: 'accurate',
+    date: '2024-01-10',
+  },
+  {
+    id: 'sp-004',
+    campaignName: 'Protein Powder Gym Launch',
+    adSetName: 'Gym Goers 18-30',
+    predictedScore: 88,
+    actualScore: 76,
+    accuracy: 86,
+    status: 'close',
+    date: '2024-01-08',
+  },
+  {
+    id: 'sp-005',
+    campaignName: 'Protein Powder Gym Launch',
+    adSetName: 'Health Conscious Women',
+    predictedScore: 65,
+    actualScore: 71,
+    accuracy: 91,
+    status: 'accurate',
+    date: '2024-01-08',
+  },
+  {
+    id: 'sp-006',
+    campaignName: 'Multivitamin Daily',
+    adSetName: 'Working Professionals',
+    predictedScore: 70,
+    actualScore: 58,
+    accuracy: 83,
+    status: 'close',
+    date: '2024-01-05',
+  },
+  {
+    id: 'sp-007',
+    campaignName: 'Multivitamin Daily',
+    adSetName: 'Senior Citizens',
+    predictedScore: 62,
+    actualScore: 45,
+    accuracy: 73,
+    status: 'off',
+    date: '2024-01-05',
+  },
+  {
+    id: 'sp-008',
+    campaignName: 'Sleep Better Ashwagandha',
+    adSetName: 'IT Professionals',
+    predictedScore: 81,
+    actualScore: 84,
+    accuracy: 96,
+    status: 'accurate',
+    date: '2024-01-02',
+  },
+];
+
+const MOCK_CALIBRATION_ENTRIES: CalibrationEntry[] = [
+  {
+    personaName: 'Urban Health Seeker Priya',
+    previousWeight: 0.72,
+    newWeight: 0.78,
+    change: 0.06,
+    reason: 'Consistently accurate predictions for immunity campaigns',
+  },
+  {
+    personaName: 'Fitness Enthusiast Arjun',
+    previousWeight: 0.68,
+    newWeight: 0.65,
+    change: -0.03,
+    reason: 'Overestimated protein powder appeal to casual gym-goers',
+  },
+  {
+    personaName: 'Traditional Wellness Meera',
+    previousWeight: 0.75,
+    newWeight: 0.82,
+    change: 0.07,
+    reason: 'Strong accuracy for Ayurvedic product predictions',
+  },
+  {
+    personaName: 'Senior Health Seeker',
+    previousWeight: 0.65,
+    newWeight: 0.52,
+    change: -0.13,
+    reason: 'Significant miss on multivitamin campaign targeting',
+  },
+];
+
+const MOCK_SELF_COMPETITION_ALERTS: SelfCompetitionAlert[] = [
+  {
+    id: 'sca-001',
+    severity: 'high',
+    overlapType: 'Audience Overlap',
+    existingCampaign: 'Ashwagandha Immunity Q4',
+    newCampaign: 'Sleep Better Ashwagandha',
+    overlapPct: 68,
+    recommendation: 'Consider excluding existing converters or use frequency capping',
+  },
+  {
+    id: 'sca-002',
+    severity: 'medium',
+    overlapType: 'Creative Fatigue Risk',
+    existingCampaign: 'Protein Powder Gym Launch',
+    newCampaign: 'Protein Powder Women Focus',
+    overlapPct: 42,
+    recommendation: 'Refresh creatives or stagger launch by 2 weeks',
+  },
+  {
+    id: 'sca-003',
+    severity: 'low',
+    overlapType: 'Keyword Cannibalization',
+    existingCampaign: 'Chyawanprash Winter Push',
+    newCampaign: 'Immunity Booster Generic',
+    overlapPct: 28,
+    recommendation: 'Add negative keywords to prevent bid competition',
+  },
+];
+
+// ============================================================================
+// COMPONENTS
+// ============================================================================
+
+function CampaignImport() {
+  const [isDragActive, setIsDragActive] = useState(false);
+
   return (
-    <div>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold gradient-text">Shadow Mode</h1>
-          <p className="text-text-secondary mt-1">
-            Connect your Meta Ad Account to get AI-powered optimization insights
-          </p>
-        </div>
-        <button className="btn btn-primary" disabled>
-          <svg
-            className="w-5 h-5 mr-2"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"
-            />
+    <div className="bg-[#141428] rounded-xl border border-zinc-700 p-6">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-10 h-10 rounded-lg bg-purple-500/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
           </svg>
-          Connect Account
+        </div>
+        <div>
+          <h2 className="font-bold text-white">Campaign Import</h2>
+          <p className="text-sm text-zinc-500">Upload historical campaign data for shadow analysis</p>
+        </div>
+      </div>
+
+      <div
+        className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
+          isDragActive ? 'border-purple-500 bg-purple-500/10' : 'border-zinc-700 hover:border-zinc-600'
+        }`}
+        onDragEnter={() => setIsDragActive(true)}
+        onDragLeave={() => setIsDragActive(false)}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={() => setIsDragActive(false)}
+      >
+        <svg className="w-12 h-12 mx-auto text-zinc-500 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        <p className="text-zinc-400 mb-2">Drop your CSV or paste campaign data</p>
+        <p className="text-zinc-600 text-sm mb-4">Supports Meta Ads Manager export format</p>
+        <button className="px-4 py-2 bg-purple-500/20 text-purple-300 rounded-lg hover:bg-purple-500/30 transition-colors text-sm">
+          Browse Files
         </button>
       </div>
 
-      {/* Empty State */}
-      <div className="card text-center py-16">
-        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-primary/10 flex items-center justify-center">
-          <svg
-            className="w-8 h-8 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-            />
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-            />
+      <div className="mt-4 flex items-center gap-4 text-xs text-zinc-500">
+        <span className="flex items-center gap-1">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          CSV, XLSX supported
+        </span>
+        <span className="flex items-center gap-1">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+          Data stays private
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ShadowPredictionsTable({ predictions }: { predictions: ShadowPrediction[] }) {
+  return (
+    <div className="bg-[#141428] rounded-xl border border-zinc-700 p-6">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center">
+            <svg className="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+          </div>
+          <div>
+            <h2 className="font-bold text-white">Shadow Predictions</h2>
+            <p className="text-sm text-zinc-500">Predicted vs actual scores for historical ads</p>
+          </div>
+        </div>
+        <span className="text-xs text-zinc-500">{predictions.length} campaigns analyzed</span>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-zinc-500 border-b border-zinc-700">
+              <th className="pb-3 font-medium">Campaign / Ad Set</th>
+              <th className="pb-3 font-medium text-center">Predicted</th>
+              <th className="pb-3 font-medium text-center">Actual</th>
+              <th className="pb-3 font-medium text-center">Accuracy</th>
+              <th className="pb-3 font-medium text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {predictions.map((pred) => (
+              <tr key={pred.id} className="border-b border-zinc-800 hover:bg-zinc-800/50">
+                <td className="py-3">
+                  <div className="font-medium text-white">{pred.campaignName}</div>
+                  <div className="text-zinc-500 text-xs">{pred.adSetName}</div>
+                </td>
+                <td className="py-3 text-center">
+                  <span className="px-2 py-1 bg-zinc-700 text-zinc-300 rounded text-xs font-mono">
+                    {pred.predictedScore}
+                  </span>
+                </td>
+                <td className="py-3 text-center">
+                  <span className="px-2 py-1 bg-zinc-700 text-zinc-300 rounded text-xs font-mono">
+                    {pred.actualScore}
+                  </span>
+                </td>
+                <td className="py-3 text-center">
+                  <span
+                    className={`font-mono text-xs ${
+                      pred.accuracy >= 90
+                        ? 'text-emerald-400'
+                        : pred.accuracy >= 80
+                        ? 'text-amber-400'
+                        : 'text-red-400'
+                    }`}
+                  >
+                    {pred.accuracy}%
+                  </span>
+                </td>
+                <td className="py-3 text-center">
+                  <span
+                    className={`px-2 py-1 rounded-full text-xs ${
+                      pred.status === 'accurate'
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : pred.status === 'close'
+                        ? 'bg-amber-500/20 text-amber-400'
+                        : 'bg-red-500/20 text-red-400'
+                    }`}
+                  >
+                    {pred.status === 'accurate' ? 'Accurate' : pred.status === 'close' ? 'Close' : 'Off'}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function AccuracyReport() {
+  const spearmanRho = 0.847;
+  const mae = 5.2;
+  const percentileAccuracy = 89;
+
+  const gaugeAngle = (spearmanRho + 1) * 90;
+
+  return (
+    <div className="bg-[#141428] rounded-xl border border-zinc-700 p-6">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="w-10 h-10 rounded-lg bg-emerald-500/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </div>
-        <h2 className="text-xl font-semibold mb-2">No accounts connected</h2>
-        <p className="text-text-secondary mb-6 max-w-md mx-auto">
-          Shadow Mode analyzes your active Meta campaigns and provides actionable
-          insights without touching your ad settings.
-        </p>
-        <p className="text-text-muted text-sm mb-6">
-          Create a brand first to connect your Meta Ad Account
-        </p>
-        <div className="flex items-center justify-center gap-2 text-text-muted text-sm">
-          <svg
-            className="w-4 h-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-            />
-          </svg>
-          Read-only access. We never modify your campaigns.
+        <div>
+          <h2 className="font-bold text-white">Accuracy Report</h2>
+          <p className="text-sm text-zinc-500">Model calibration metrics</p>
         </div>
       </div>
 
-      {/* Features */}
-      <div className="mt-8">
-        <h2 className="text-xl font-semibold mb-4">What Shadow Mode Does</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="card">
-            <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center flex-shrink-0">
-                <svg
-                  className="w-5 h-5 text-success"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-                  />
-                </svg>
-              </div>
-              <div>
-                <h3 className="font-semibold mb-1">Performance Analysis</h3>
-                <p className="text-text-secondary text-sm">
-                  Get detailed breakdowns of campaign performance, creative
-                  effectiveness, and audience engagement.
-                </p>
-              </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Spearman ρ Gauge */}
+        <div className="flex flex-col items-center">
+          <div className="relative w-32 h-16 overflow-hidden mb-2">
+            <div className="absolute inset-0 flex items-end justify-center">
+              <div className="w-32 h-32 rounded-full border-8 border-zinc-700" />
+            </div>
+            <div
+              className="absolute inset-0 flex items-end justify-center"
+              style={{
+                clipPath: 'polygon(0 100%, 100% 100%, 100% 0, 50% 0, 50% 100%)',
+              }}
+            >
+              <div
+                className="w-32 h-32 rounded-full border-8 border-emerald-500"
+                style={{
+                  transform: `rotate(${gaugeAngle - 180}deg)`,
+                  transformOrigin: 'center center',
+                }}
+              />
+            </div>
+            <div className="absolute inset-0 flex items-end justify-center pb-2">
+              <span className="text-2xl font-bold text-white">{spearmanRho.toFixed(3)}</span>
             </div>
           </div>
+          <span className="text-sm text-zinc-400">Spearman ρ</span>
+          <span className="text-xs text-emerald-400">Strong correlation</span>
+        </div>
 
-          <div className="card">
-            <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center flex-shrink-0">
-                <svg
-                  className="w-5 h-5 text-warning"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                  />
-                </svg>
-              </div>
-              <div>
-                <h3 className="font-semibold mb-1">Opportunity Detection</h3>
-                <p className="text-text-secondary text-sm">
-                  AI identifies underperforming creatives, untapped audiences,
-                  and budget optimization opportunities.
-                </p>
-              </div>
-            </div>
-          </div>
+        {/* MAE */}
+        <div className="flex flex-col items-center justify-center">
+          <div className="text-3xl font-bold text-white mb-1">{mae}</div>
+          <span className="text-sm text-zinc-400">Mean Absolute Error</span>
+          <span className="text-xs text-emerald-400">±{mae} points average</span>
+        </div>
 
-          <div className="card">
-            <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <svg
-                  className="w-5 h-5 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                  />
-                </svg>
-              </div>
-              <div>
-                <h3 className="font-semibold mb-1">Trend Analysis</h3>
-                <p className="text-text-secondary text-sm">
-                  Track performance trends over time and get alerts when metrics
-                  deviate from expected patterns.
-                </p>
-              </div>
-            </div>
-          </div>
+        {/* Percentile Accuracy */}
+        <div className="flex flex-col items-center justify-center">
+          <div className="text-3xl font-bold text-white mb-1">{percentileAccuracy}%</div>
+          <span className="text-sm text-zinc-400">Percentile Accuracy</span>
+          <span className="text-xs text-emerald-400">Correct quartile placement</span>
+        </div>
+      </div>
 
-          <div className="card">
-            <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-lg bg-secondary/10 flex items-center justify-center flex-shrink-0">
-                <svg
-                  className="w-5 h-5 text-secondary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
-                  />
+      <div className="mt-6 pt-4 border-t border-zinc-700">
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-zinc-500">Last calibration: 2 hours ago</span>
+          <button className="text-purple-400 hover:text-purple-300 transition-colors">
+            View full report →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CalibrationStatus({ entries }: { entries: CalibrationEntry[] }) {
+  return (
+    <div className="bg-[#141428] rounded-xl border border-zinc-700 p-6">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-10 h-10 rounded-lg bg-amber-500/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+          </svg>
+        </div>
+        <div>
+          <h2 className="font-bold text-white">Calibration Status</h2>
+          <p className="text-sm text-zinc-500">Persona weight adjustments based on accuracy</p>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {entries.map((entry, idx) => (
+          <div key={idx} className="p-3 bg-zinc-800/50 rounded-lg">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-medium text-white text-sm">{entry.personaName}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-zinc-500">{entry.previousWeight.toFixed(2)}</span>
+                <svg className="w-3 h-3 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                 </svg>
-              </div>
-              <div>
-                <h3 className="font-semibold mb-1">AI Recommendations</h3>
-                <p className="text-text-secondary text-sm">
-                  Get actionable recommendations based on your CISE pack insights
-                  and campaign performance data.
-                </p>
+                <span className="text-xs font-mono text-white">{entry.newWeight.toFixed(2)}</span>
+                <span
+                  className={`text-xs font-mono ${
+                    entry.change > 0 ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {entry.change > 0 ? '+' : ''}{entry.change.toFixed(2)}
+                </span>
               </div>
             </div>
+            <p className="text-xs text-zinc-500">{entry.reason}</p>
           </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SelfCompetitionAlerts({ alerts }: { alerts: SelfCompetitionAlert[] }) {
+  return (
+    <div className="bg-[#141428] rounded-xl border border-zinc-700 p-6">
+      <div className="flex items-center gap-3 mb-4">
+        <div className="w-10 h-10 rounded-lg bg-red-500/20 flex items-center justify-center">
+          <svg className="w-5 h-5 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+          </svg>
+        </div>
+        <div>
+          <h2 className="font-bold text-white">Self-Competition Alerts</h2>
+          <p className="text-sm text-zinc-500">Potential conflicts with existing campaigns</p>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {alerts.map((alert) => (
+          <div
+            key={alert.id}
+            className={`p-4 rounded-lg border ${
+              alert.severity === 'high'
+                ? 'bg-red-500/10 border-red-500/30'
+                : alert.severity === 'medium'
+                ? 'bg-amber-500/10 border-amber-500/30'
+                : 'bg-blue-500/10 border-blue-500/30'
+            }`}
+          >
+            <div className="flex items-start justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-medium ${
+                    alert.severity === 'high'
+                      ? 'bg-red-500/20 text-red-400'
+                      : alert.severity === 'medium'
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-blue-500/20 text-blue-400'
+                  }`}
+                >
+                  {alert.severity.toUpperCase()}
+                </span>
+                <span className="text-sm text-zinc-400">{alert.overlapType}</span>
+              </div>
+              <span className="text-sm font-mono text-white">{alert.overlapPct}% overlap</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 mb-3 text-sm">
+              <div>
+                <span className="text-zinc-500 text-xs">Existing</span>
+                <p className="text-white truncate">{alert.existingCampaign}</p>
+              </div>
+              <div>
+                <span className="text-zinc-500 text-xs">New</span>
+                <p className="text-white truncate">{alert.newCampaign}</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-zinc-400 flex items-start gap-1">
+              <svg className="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {alert.recommendation}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MAIN PAGE
+// ============================================================================
+
+export default function ShadowPage() {
+  return (
+    <div className="min-h-screen bg-[#0a0a1a] p-6">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
+            Shadow Mode
+          </h1>
+          <p className="text-zinc-500 mt-1">
+            Analyze historical campaigns and calibrate prediction accuracy
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <button className="px-4 py-2 bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors text-sm flex items-center gap-2">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Sync Now
+          </button>
+          <button className="px-4 py-2 bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors text-sm flex items-center gap-2">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            Connect Meta Account
+          </button>
+        </div>
+      </div>
+
+      {/* Main Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        {/* Left Column - Import + Predictions */}
+        <div className="xl:col-span-8 space-y-6">
+          <CampaignImport />
+          <ShadowPredictionsTable predictions={MOCK_SHADOW_PREDICTIONS} />
+        </div>
+
+        {/* Right Column - Metrics + Alerts */}
+        <div className="xl:col-span-4 space-y-6">
+          <AccuracyReport />
+          <CalibrationStatus entries={MOCK_CALIBRATION_ENTRIES} />
+          <SelfCompetitionAlerts alerts={MOCK_SELF_COMPETITION_ALERTS} />
         </div>
       </div>
     </div>
