@@ -53,9 +53,11 @@ bucket_name = "synthetica-assets-staging"
 # ============================================
 [env.production]
 name = "synthetica-api"
-routes = [
-  { pattern = "api.synthetica.in/*", zone_name = "synthetica.in" }
-]
+workers_dev = true
+# Custom domain route — uncomment after adding synthetica.in zone to Cloudflare:
+# routes = [
+#   { pattern = "api.synthetica.in/*", zone_name = "synthetica.in" }
+# ]
 
 [env.production.vars]
 API_VERSION = "v1"
