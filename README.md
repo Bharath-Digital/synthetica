@@ -14,7 +14,9 @@
 
 **125+ source files · 45,000+ lines · 10 API route groups · 12 dashboard pages · 8 Indian languages**
 
-[Live API](https://synthetica-api.ashwinsokke.workers.dev) · [Dashboard](https://synthetica-dashboard.pages.dev) · [API Docs](docs/API.md) · [Architecture](docs/ARCHITECTURE.md)
+[Live API](https://synthetica-api.ashwinsokke.workers.dev) · [Dashboard](https://synthetica-dashboard.pages.dev) · [Getting Started](docs/GETTING-STARTED.md) · [API Reference](docs/API.md) · [Architecture](docs/ARCHITECTURE.md)
+
+[Data Sources](docs/DATA-SOURCES.md) · [Dashboard Guide](docs/DASHBOARD.md) · [Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
