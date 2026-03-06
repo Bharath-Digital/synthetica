@@ -6,6 +6,15 @@
  * comparing results against actual performance.
  */
 
+// CSV Importer
+export { CSVImporter } from './csv-importer.js';
+export type {
+  CSVCampaignRow,
+  ParsedCampaign,
+  ImportError,
+  ImportSummary,
+} from './csv-importer.js';
+
 // Campaign Ingester
 export { CampaignIngester } from './campaign-ingester.js';
 export type {

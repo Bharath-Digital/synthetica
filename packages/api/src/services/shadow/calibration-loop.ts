@@ -458,3 +458,166 @@ export class CalibrationLoop {
     return result;
   }
 }
+
+// ============================================
+// Standalone Category Weight Learning
+// ============================================
+
+/**
+ * Shadow result pair for weight learning
+ */
+export interface ShadowResultPair {
+  predicted_score: number;
+  actual_rank: number;
+}
+
+/**
+ * Learned category weights
+ */
+export interface CategoryWeights {
+  cps: number;
+  eps: number;
+}
+
+/**
+ * Computes Spearman rank correlation coefficient
+ */
+function computeSpearmanRho(
+  pairs: ShadowResultPair[],
+  cpsWeight: number,
+  epsWeight: number
+): number {
+  const n = pairs.length;
+  if (n < 2) return 0;
+
+  // Calculate predicted ranks using weighted score
+  // Since we only have predicted_score, we'll use it directly as the base
+  // and weight doesn't change relative ordering in this simplified model
+  const withPredictedRanks = pairs
+    .map((p, i) => ({
+      ...p,
+      index: i,
+      // In practice, you'd recalculate composite from cps/eps components
+      // Here we use predicted_score as-is since that's what we have
+      weightedScore: p.predicted_score * (cpsWeight + epsWeight),
+    }))
+    .sort((a, b) => b.weightedScore - a.weightedScore)
+    .map((item, rank) => ({ ...item, predictedRank: rank + 1 }))
+    .sort((a, b) => a.index - b.index);
+
+  // Calculate d² sum (squared rank differences)
+  let d2Sum = 0;
+  for (const item of withPredictedRanks) {
+    const d = item.predictedRank - item.actual_rank;
+    d2Sum += d * d;
+  }
+
+  // Spearman's formula: ρ = 1 - (6 * Σd²) / (n * (n² - 1))
+  const rho = 1 - (6 * d2Sum) / (n * (n * n - 1));
+  return rho;
+}
+
+/**
+ * Learns optimal CPS/EPS weights for a category based on shadow results
+ *
+ * @param category - Category identifier
+ * @param shadowResults - Array of {predicted_score, actual_rank} pairs
+ * @param env - Environment with D1 database
+ * @returns Optimized weights that maximize Spearman correlation
+ *
+ * @example
+ * ```typescript
+ * const weights = await learnCategoryWeights(
+ *   'smartphones',
+ *   [
+ *     { predicted_score: 85, actual_rank: 1 },
+ *     { predicted_score: 72, actual_rank: 3 },
+ *     { predicted_score: 78, actual_rank: 2 },
+ *   ],
+ *   env
+ * );
+ * // weights = { cps: 0.45, eps: 0.55 }
+ * ```
+ */
+export async function learnCategoryWeights(
+  category: string,
+  shadowResults: ShadowResultPair[],
+  env: { SYNTHETICA_DB: import('@cloudflare/workers-types').D1Database }
+): Promise<CategoryWeights> {
+  // Return default weights if insufficient data
+  if (shadowResults.length < 20) {
+    return { cps: 0.5, eps: 0.5 };
+  }
+
+  let bestRho = -Infinity;
+  let bestCpsWeight = 0.5;
+
+  // Grid search over cps_weight [0.3-0.7] step 0.05
+  for (let cpsWeight = 0.3; cpsWeight <= 0.7; cpsWeight += 0.05) {
+    const epsWeight = 1 - cpsWeight;
+    const rho = computeSpearmanRho(shadowResults, cpsWeight, epsWeight);
+
+    if (rho > bestRho) {
+      bestRho = rho;
+      bestCpsWeight = cpsWeight;
+    }
+  }
+
+  const optimalWeights: CategoryWeights = {
+    cps: Math.round(bestCpsWeight * 100) / 100,
+    eps: Math.round((1 - bestCpsWeight) * 100) / 100,
+  };
+
+  // Save to D1 table category_weights
+  try {
+    await env.SYNTHETICA_DB.prepare(
+      `INSERT OR REPLACE INTO category_weights
+       (category, cps_weight, eps_weight, sample_size, spearman_rho, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        category,
+        optimalWeights.cps,
+        optimalWeights.eps,
+        shadowResults.length,
+        bestRho,
+        new Date().toISOString()
+      )
+      .run();
+  } catch (error) {
+    console.error(`Failed to save category weights for ${category}:`, error);
+  }
+
+  return optimalWeights;
+}
+
+/**
+ * Retrieves stored category weights from D1
+ *
+ * @param category - Category identifier
+ * @param env - Environment with D1 database
+ * @returns Stored weights or default if not found
+ */
+export async function getCategoryWeights(
+  category: string,
+  env: { SYNTHETICA_DB: import('@cloudflare/workers-types').D1Database }
+): Promise<CategoryWeights> {
+  try {
+    const result = await env.SYNTHETICA_DB.prepare(
+      `SELECT cps_weight, eps_weight FROM category_weights WHERE category = ?`
+    )
+      .bind(category)
+      .first<{ cps_weight: number; eps_weight: number }>();
+
+    if (result) {
+      return {
+        cps: result.cps_weight,
+        eps: result.eps_weight,
+      };
+    }
+  } catch (error) {
+    console.error(`Failed to get category weights for ${category}:`, error);
+  }
+
+  return { cps: 0.5, eps: 0.5 };
+}

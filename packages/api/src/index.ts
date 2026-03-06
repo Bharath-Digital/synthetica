@@ -7,6 +7,8 @@ import { timing } from 'hono/timing';
 import type { Env } from './types.js';
 import { authMiddleware } from './middleware/auth.js';
 import { rateLimitMiddleware } from './middleware/rateLimit.js';
+import { sentryMiddleware } from './middleware/sentry.js';
+import { performanceMiddleware } from './middleware/performance.js';
 
 import healthRoutes from './routes/health.js';
 import brandsRoutes from './routes/brands.js';
@@ -20,6 +22,8 @@ import personasRoutes from './routes/personas.js';
 const app = new Hono<{ Bindings: Env }>();
 
 // Global middleware
+app.use('*', sentryMiddleware);
+app.use('*', performanceMiddleware);
 app.use('*', logger());
 app.use('*', timing());
 app.use('*', secureHeaders());

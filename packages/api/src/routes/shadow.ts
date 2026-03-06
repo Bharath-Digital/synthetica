@@ -1,8 +1,95 @@
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
 import type { ApiResponse, ShadowConnection, ShadowReport } from '@synthetica/shared';
+import { CSVImporter, type ImportSummary } from '../services/shadow/csv-importer.js';
 
 const app = new Hono<HonoEnv>();
+
+// ============================================
+// CSV Import
+// ============================================
+
+// POST /api/v1/shadow/import/csv - Import campaigns from CSV file
+app.post('/import/csv', async (c) => {
+  const user = c.get('user');
+
+  // Parse multipart form data
+  let formData: FormData;
+  try {
+    formData = await c.req.formData();
+  } catch {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Invalid multipart form data',
+    }, 400);
+  }
+
+  // Get file from form
+  const rawFile = formData.get('file');
+  if (!rawFile || typeof rawFile === 'string') {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Missing required file field',
+    }, 400);
+  }
+
+  // Validate file type
+  const file = rawFile as File;
+  const fileName = file.name.toLowerCase();
+  if (!fileName.endsWith('.csv')) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'File must be a CSV file',
+    }, 400);
+  }
+
+  // Get optional brand ID from form
+  const brandId = formData.get('brandId');
+  if (!brandId || typeof brandId !== 'string') {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'brandId is required',
+    }, 400);
+  }
+
+  try {
+    // Read file content
+    const fileContent = await file.arrayBuffer();
+
+    // Import using CSV importer
+    const importer = new CSVImporter(c.env.SYNTHETICA_DB);
+    const result = await importer.importFromCSV(
+      user.orgId,
+      brandId,
+      fileContent,
+      file.size
+    );
+
+    // Return appropriate status based on result
+    if (result.errors.length > 0 && result.imported === 0) {
+      return c.json<ApiResponse<ImportSummary>>({
+        success: false,
+        error: 'Import failed - no campaigns were imported',
+        data: result,
+      }, 400);
+    }
+
+    return c.json<ApiResponse<ImportSummary>>({
+      success: true,
+      data: result,
+    }, result.errors.length > 0 ? 207 : 201); // 207 Multi-Status if partial success
+  } catch (error) {
+    console.error('CSV import error:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to import CSV file',
+    }, 500);
+  }
+});
+
+// ============================================
+// Shadow Connections
+// ============================================
 
 // POST /api/v1/shadow/connect - Connect Meta Ad Account
 app.post('/connect', async (c) => {
