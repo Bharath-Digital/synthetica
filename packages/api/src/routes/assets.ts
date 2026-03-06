@@ -31,15 +31,17 @@ app.post('/upload', async (c) => {
       const formData = await c.req.formData();
       const file = formData.get('file');
 
-      if (!file || !(file instanceof File)) {
+      if (!file || typeof file === 'string') {
         return c.json<ApiResponse<never>>({
           success: false,
           error: 'No file provided',
         }, 400);
       }
 
+      const uploadFile = file as unknown as { type: string; size: number; name: string; arrayBuffer(): Promise<ArrayBuffer> };
+
       // Validate file type
-      if (!ALLOWED_TYPES.includes(file.type)) {
+      if (!ALLOWED_TYPES.includes(uploadFile.type)) {
         return c.json<ApiResponse<never>>({
           success: false,
           error: `Invalid file type. Allowed: ${ALLOWED_TYPES.join(', ')}`,
@@ -47,7 +49,7 @@ app.post('/upload', async (c) => {
       }
 
       // Validate file size
-      if (file.size > MAX_FILE_SIZE) {
+      if (uploadFile.size > MAX_FILE_SIZE) {
         return c.json<ApiResponse<never>>({
           success: false,
           error: `File too large. Maximum size: ${MAX_FILE_SIZE / 1024 / 1024}MB`,
@@ -55,12 +57,12 @@ app.post('/upload', async (c) => {
       }
 
       const assetId = generateId();
-      const extension = file.name.split('.').pop() || 'bin';
+      const extension = uploadFile.name.split('.').pop() || 'bin';
       const key = `${user.orgId}/${assetId}.${extension}`;
 
       // Upload to R2
-      const arrayBuffer = await file.arrayBuffer();
-      await uploadToR2(c.env.SYNTHETICA_ASSETS, key, arrayBuffer, file.type);
+      const arrayBuffer = await uploadFile.arrayBuffer();
+      await uploadToR2(c.env.SYNTHETICA_ASSETS, key, arrayBuffer, uploadFile.type);
 
       // Generate signed URL (valid for 1 hour)
       const signedUrl = await generateSignedUrl(c.env.SYNTHETICA_ASSETS, key, 3600);

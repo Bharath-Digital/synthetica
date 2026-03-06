@@ -29,7 +29,7 @@ export const rateLimitMiddleware = createMiddleware<HonoEnv>(async (c, next) => 
 
   // Determine rate limit based on route
   const path = c.req.path;
-  let limit = RATE_LIMITS.default;
+  let limit: { readonly requests: number; readonly windowMs: number } = RATE_LIMITS.default;
 
   if (path.includes('/cise')) {
     limit = RATE_LIMITS.cise;
