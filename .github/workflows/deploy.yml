@@ -73,6 +73,9 @@ jobs:
 
       - name: Apply D1 Migrations
         working-directory: packages/api
+        # D1 migrations require additional token permissions beyond "Edit Workers"
+        # Non-blocking until D1 permission is added to the API token
+        continue-on-error: true
         run: pnpm wrangler d1 migrations apply synthetica-d1 --remote --env production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
