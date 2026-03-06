@@ -1,4 +1,4 @@
-<![CDATA[<div align="center">
+<div align="center">
 
 # 🧬 Synthetica
 
@@ -842,4 +842,3 @@ Synthetica is an internal creative intelligence tool built to power advertising 
 ## License
 
 **UNLICENSED** — Private and proprietary. All rights reserved by Bharat Digital.
-]]>
