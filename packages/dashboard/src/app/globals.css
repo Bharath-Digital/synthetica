@@ -1,169 +1,347 @@
 @import "tailwindcss";
 
-/* Custom theme variables for dark neon aesthetic */
+/*
+ * SYNTHETICA DESIGN SYSTEM
+ * Aesthetic: India-Premium, Warm Editorial
+ * Palette: Deep navy + Warm amber/gold + Tinted neutrals
+ * Typography: Fraunces (display) + Plus Jakarta Sans (body)
+ */
+
 @theme {
-  --color-background: #0a0a0f;
-  --color-foreground: #fafafa;
-  --color-card: #111118;
-  --color-card-hover: #1a1a24;
-  --color-border: #2a2a3a;
-  --color-border-hover: #3a3a4a;
+  /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   * COLOR PALETTE - Warm India Premium
+   * Navy base with amber/gold warmth, no purple-gradient AI slop
+   * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
-  /* Neon accents */
-  --color-primary: #a855f7;
-  --color-primary-hover: #c084fc;
-  --color-primary-muted: #7c3aed;
-  --color-secondary: #ec4899;
-  --color-secondary-hover: #f472b6;
-  --color-accent: #06b6d4;
-  --color-accent-hover: #22d3ee;
+  /* Base - Deep navy with warm undertones */
+  --color-background: oklch(12% 0.02 250);
+  --color-foreground: oklch(96% 0.01 60);
 
-  /* Status colors */
-  --color-success: #22c55e;
-  --color-warning: #eab308;
-  --color-error: #ef4444;
+  /* Surfaces - Tinted toward warmth, never pure gray */
+  --color-surface-1: oklch(16% 0.015 250);
+  --color-surface-2: oklch(20% 0.012 250);
+  --color-surface-3: oklch(24% 0.01 250);
+  --color-surface-hover: oklch(22% 0.015 250);
 
-  /* Text colors */
-  --color-text-primary: #fafafa;
-  --color-text-secondary: #a1a1aa;
-  --color-text-muted: #71717a;
+  /* Borders - Warm-tinted */
+  --color-border: oklch(28% 0.01 250);
+  --color-border-subtle: oklch(22% 0.008 250);
+  --color-border-emphasis: oklch(35% 0.015 250);
 
-  /* Glow effects */
-  --shadow-glow-primary: 0 0 20px rgba(168, 85, 247, 0.3);
-  --shadow-glow-secondary: 0 0 20px rgba(236, 72, 153, 0.3);
+  /* Primary - Warm amber/gold */
+  --color-primary: oklch(72% 0.15 70);
+  --color-primary-hover: oklch(78% 0.16 65);
+  --color-primary-muted: oklch(65% 0.12 70);
+  --color-primary-subtle: oklch(30% 0.08 70);
 
-  /* Font families */
-  --font-sans: 'Space Grotesk', system-ui, sans-serif;
+  /* Secondary - Deep teal for contrast */
+  --color-secondary: oklch(55% 0.12 195);
+  --color-secondary-hover: oklch(62% 0.14 195);
+
+  /* Accent - Rich terracotta for warmth */
+  --color-accent: oklch(58% 0.15 35);
+  --color-accent-subtle: oklch(25% 0.06 35);
+
+  /* Semantic - Clear purpose */
+  --color-success: oklch(65% 0.18 145);
+  --color-success-subtle: oklch(25% 0.06 145);
+  --color-warning: oklch(75% 0.15 85);
+  --color-warning-subtle: oklch(28% 0.06 85);
+  --color-error: oklch(60% 0.2 25);
+  --color-error-subtle: oklch(25% 0.08 25);
+
+  /* Text - Hierarchy through contrast, not just size */
+  --color-text-primary: oklch(96% 0.01 60);
+  --color-text-secondary: oklch(70% 0.02 60);
+  --color-text-muted: oklch(50% 0.015 250);
+  --color-text-inverted: oklch(15% 0.02 250);
+
+  /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   * TYPOGRAPHY
+   * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   * SPACING - 4pt base
+   * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-24: 6rem;
+
+  /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   * SHADOWS - Subtle, warm-tinted
+   * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --shadow-sm: 0 1px 2px oklch(10% 0.02 250 / 0.4);
+  --shadow-md: 0 4px 12px oklch(10% 0.02 250 / 0.3);
+  --shadow-lg: 0 8px 24px oklch(10% 0.02 250 / 0.25);
+  --shadow-glow: 0 0 24px oklch(72% 0.15 70 / 0.15);
+
+  /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   * RADII
+   * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 9999px;
 }
 
-/* Base styles */
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * BASE STYLES
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
 html {
   color-scheme: dark;
+  scroll-behavior: smooth;
 }
 
 body {
   background-color: var(--color-background);
   color: var(--color-foreground);
   font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'ss01' on, 'ss02' on;
+}
+
+/* Display typography */
+h1, h2, h3, .heading {
+  font-family: var(--font-display);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
 }
 
 /* Code blocks */
-code, pre {
+code, pre, .mono {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
 }
 
-/* Scrollbar styling */
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * SCROLLBAR - Minimal, refined
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--color-background);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-border-hover);
+  background: var(--color-border-emphasis);
 }
 
-/* Selection styling */
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * SELECTION
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
 ::selection {
   background-color: var(--color-primary);
-  color: white;
+  color: var(--color-text-inverted);
 }
 
-/* Focus styling */
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * FOCUS STATES - Visible but refined
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
-/* Link styling */
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * LINKS
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
 a {
   color: var(--color-primary);
-  transition: color 0.2s ease;
+  text-decoration: none;
+  transition: color 0.15s ease;
 }
 
 a:hover {
   color: var(--color-primary-hover);
 }
 
-/* Button base */
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * COMPONENT CLASSES
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.5rem 1rem;
-  font-weight: 500;
-  border-radius: 0.5rem;
-  transition: all 0.2s ease;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: var(--radius-md);
+  transition: all 0.15s ease;
   cursor: pointer;
-}
-
-.btn-primary {
-  background: linear-gradient(135deg, var(--color-primary), var(--color-secondary));
-  color: white;
   border: none;
 }
 
+.btn-primary {
+  background-color: var(--color-primary);
+  color: var(--color-text-inverted);
+}
+
 .btn-primary:hover {
-  box-shadow: var(--shadow-glow-primary);
+  background-color: var(--color-primary-hover);
+  box-shadow: var(--shadow-glow);
   transform: translateY(-1px);
 }
 
 .btn-secondary {
-  background: var(--color-card);
+  background-color: var(--color-surface-2);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border);
 }
 
 .btn-secondary:hover {
-  background: var(--color-card-hover);
-  border-color: var(--color-border-hover);
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-emphasis);
 }
 
-/* Card styling */
-.card {
-  background: var(--color-card);
+.btn-ghost {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.btn-ghost:hover {
+  background-color: var(--color-surface-2);
+  color: var(--color-text-primary);
+}
+
+/* Surface/Card base */
+.surface {
+  background-color: var(--color-surface-1);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.surface-elevated {
+  background-color: var(--color-surface-2);
   border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
-  padding: 1.5rem;
+  border-radius: var(--radius-lg);
 }
 
-.card:hover {
-  border-color: var(--color-border-hover);
+/* Input base */
+.input {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--color-surface-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* Gradient text */
-.gradient-text {
-  background: linear-gradient(135deg, var(--color-primary), var(--color-secondary));
+.input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-subtle);
+  outline: none;
+}
+
+/* Badge base */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  line-height: 1;
+}
+
+.badge-primary {
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary);
+}
+
+.badge-success {
+  background-color: var(--color-success-subtle);
+  color: var(--color-success);
+}
+
+.badge-warning {
+  background-color: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+.badge-error {
+  background-color: var(--color-error-subtle);
+  color: var(--color-error);
+}
+
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * UTILITY CLASSES
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+/* Display font utility */
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Text gradient - warm amber */
+.text-gradient {
+  background: linear-gradient(135deg, var(--color-primary), var(--color-accent));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
-/* Animated gradient border */
-.gradient-border {
-  position: relative;
+/* Tabular numbers for data */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
-.gradient-border::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(135deg, var(--color-primary), var(--color-secondary));
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * LEGACY COMPATIBILITY (for components not yet updated)
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+
+.card {
+  background: var(--color-surface-1);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+
+.card:hover {
+  border-color: var(--color-border);
+}
+
+.gradient-text {
+  background: linear-gradient(135deg, var(--color-primary), var(--color-accent));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }

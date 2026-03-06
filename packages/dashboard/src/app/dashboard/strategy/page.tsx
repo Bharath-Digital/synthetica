@@ -422,11 +422,11 @@ function SessionSelector({
   const selected = sessions.find((s) => s.id === selectedId);
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center gap-3">
       <select
         value={selectedId}
         onChange={(e) => onSelect(e.target.value)}
-        className="bg-[#141428] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:border-purple-500 focus:outline-none min-w-[200px]"
+        className="input min-w-[240px] text-sm font-medium"
       >
         {sessions.map((session) => (
           <option key={session.id} value={session.id}>
@@ -436,25 +436,25 @@ function SessionSelector({
       </select>
 
       {selected && (
-        <>
-          <span className="px-2 py-1 bg-purple-500/20 text-purple-300 text-xs rounded">
+        <div className="flex items-center gap-2">
+          <span className="badge badge-primary">
             {selected.category}
           </span>
-          <span className="px-2 py-1 bg-pink-500/20 text-pink-300 text-xs rounded">
+          <span className="px-2 py-1 text-xs font-medium rounded-md bg-[var(--color-accent-subtle)] text-[var(--color-accent)]">
             {selected.geo}
           </span>
           <span
-            className={`px-2 py-1 text-xs rounded ${
+            className={`px-2 py-1 text-xs font-medium rounded-md ${
               selected.status === 'active'
-                ? 'bg-emerald-500/20 text-emerald-300'
+                ? 'bg-[var(--color-success-subtle)] text-[var(--color-success)]'
                 : selected.status === 'completed'
-                ? 'bg-blue-500/20 text-blue-300'
-                : 'bg-zinc-500/20 text-zinc-300'
+                ? 'bg-[var(--color-secondary)]/20 text-[var(--color-secondary)]'
+                : 'bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
             }`}
           >
             {selected.status}
           </span>
-        </>
+        </div>
       )}
     </div>
   );
@@ -462,19 +462,24 @@ function SessionSelector({
 
 function StatusBadge({ produce, revise, kill }: { produce: number; revise: number; kill: number }) {
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="flex items-center gap-1">
-        <span className="w-2 h-2 rounded-full bg-emerald-500" />
-        <span className="text-emerald-400 font-bold">{produce}</span>
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="w-2 h-2 rounded-full bg-amber-500" />
-        <span className="text-amber-400 font-bold">{revise}</span>
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="w-2 h-2 rounded-full bg-red-500" />
-        <span className="text-red-400 font-bold">{kill}</span>
-      </span>
+    <div className="flex items-center gap-4 px-4 py-2 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-subtle)]">
+      <div className="flex items-center gap-2">
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-success)]" />
+        <span className="text-sm font-semibold text-[var(--color-success)] tabular-nums">{produce}</span>
+        <span className="text-xs text-[var(--color-text-muted)]">Produce</span>
+      </div>
+      <div className="w-px h-4 bg-[var(--color-border)]" />
+      <div className="flex items-center gap-2">
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-warning)]" />
+        <span className="text-sm font-semibold text-[var(--color-warning)] tabular-nums">{revise}</span>
+        <span className="text-xs text-[var(--color-text-muted)]">Revise</span>
+      </div>
+      <div className="w-px h-4 bg-[var(--color-border)]" />
+      <div className="flex items-center gap-2">
+        <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-error)]" />
+        <span className="text-sm font-semibold text-[var(--color-error)] tabular-nums">{kill}</span>
+        <span className="text-xs text-[var(--color-text-muted)]">Kill</span>
+      </div>
     </div>
   );
 }
@@ -515,39 +520,53 @@ export default function StrategyPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a1a] p-6">
-      {/* Top Bar */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
-            Strategy Dashboard
-          </h1>
-          <p className="text-sm text-zinc-500 mt-1">TAFP Matrix - Theme × Angle × Format × Persona</p>
-        </div>
+    <div className="min-h-screen bg-[var(--color-background)] p-6 lg:p-8">
+      {/* Page Header */}
+      <header className="mb-8">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6">
+          <div>
+            <h1 className="font-display text-3xl lg:text-4xl font-medium tracking-tight text-[var(--color-text-primary)]">
+              Strategy Dashboard
+            </h1>
+            <p className="mt-2 text-[var(--color-text-secondary)] flex items-center gap-2">
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-primary)]" />
+              TAFP Matrix — Theme × Angle × Format × Persona
+            </p>
+          </div>
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <SessionSelector
-            sessions={MOCK_SESSIONS}
-            selectedId={selectedSessionId}
-            onSelect={setSelectedSessionId}
-          />
-          <StatusBadge produce={produceCount} revise={reviseCount} kill={killCount} />
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            <SessionSelector
+              sessions={MOCK_SESSIONS}
+              selectedId={selectedSessionId}
+              onSelect={setSelectedSessionId}
+            />
+            <StatusBadge produce={produceCount} revise={reviseCount} kill={killCount} />
+          </div>
         </div>
-      </div>
+      </header>
 
-      {/* Main Content - 3 Column Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Left Column - TAFP Matrix (60%) */}
-        <div className="xl:col-span-7">
-          <div className="bg-[#141428] rounded-xl border border-zinc-700 p-4">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-bold text-white flex items-center gap-2">
-                <svg className="w-5 h-5 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-                </svg>
-                TAFP Matrix
-              </h2>
-              <span className="text-xs text-zinc-500">
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 lg:gap-8">
+        {/* Left Column - TAFP Matrix */}
+        <section className="xl:col-span-7">
+          <div className="surface p-5 lg:p-6">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-[var(--color-primary-subtle)] flex items-center justify-center">
+                  <svg className="w-5 h-5 text-[var(--color-primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                  </svg>
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
+                    TAFP Matrix
+                  </h2>
+                  <p className="text-sm text-[var(--color-text-muted)]">
+                    Click any cell to view creative brief
+                  </p>
+                </div>
+              </div>
+              <span className="px-3 py-1.5 text-xs font-medium rounded-full bg-[var(--color-surface-2)] text-[var(--color-text-secondary)] border border-[var(--color-border-subtle)]">
                 {MOCK_TAFP_CELLS.length} combinations
               </span>
             </div>
@@ -558,10 +577,10 @@ export default function StrategyPage() {
               selectedCellId={selectedCell?.id ?? null}
             />
           </div>
-        </div>
+        </section>
 
-        {/* Right Column - Insights & Portfolio (40%) */}
-        <div className="xl:col-span-5 space-y-6">
+        {/* Right Column - Insights & Portfolio */}
+        <aside className="xl:col-span-5 space-y-6">
           {/* Brief Card (when cell selected) */}
           {selectedCell && (
             <BriefCard
@@ -585,7 +604,7 @@ export default function StrategyPage() {
             stats={MOCK_PORTFOLIO_STATS}
             segments={MOCK_SEGMENTS}
           />
-        </div>
+        </aside>
       </div>
     </div>
   );

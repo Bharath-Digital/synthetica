@@ -111,12 +111,12 @@ function formatCategoryLabel(category: string): string {
 function FrequencyBar({ frequency, maxFrequency }: { frequency: number; maxFrequency: number }) {
   const percentage = (frequency / maxFrequency) * 100;
   return (
-    <div className="w-full h-2 rounded-full" style={{ backgroundColor: 'var(--color-border)' }}>
+    <div className="w-full h-1.5 rounded-full bg-[var(--color-border)]">
       <div
-        className="h-full rounded-full transition-all duration-300"
+        className="h-full rounded-full transition-all duration-500 ease-out"
         style={{
           width: `${percentage}%`,
-          background: 'linear-gradient(90deg, var(--color-primary), var(--color-secondary))',
+          background: 'linear-gradient(90deg, var(--color-primary), var(--color-accent))',
         }}
       />
     </div>
@@ -131,14 +131,16 @@ function InsightCard({ insight, maxFrequency, showSeverity = false }: {
   const severity = getSeverityFromSentiment(insight.sentiment);
 
   return (
-    <div className="card">
-      <div className="flex items-start justify-between gap-4 mb-3">
-        <p className="font-medium flex-1">{insight.text}</p>
+    <div className="group surface p-5 hover:border-[var(--color-border-emphasis)] transition-all duration-200">
+      <div className="flex items-start justify-between gap-4 mb-4">
+        <p className="font-medium text-[var(--color-text-primary)] leading-relaxed flex-1">
+          {insight.text}
+        </p>
         {showSeverity && (
           <span
-            className="px-2 py-1 rounded text-xs font-medium uppercase shrink-0"
+            className="px-2.5 py-1 rounded-md text-xs font-semibold uppercase tracking-wide shrink-0"
             style={{
-              backgroundColor: `color-mix(in srgb, ${getSeverityColor(severity)} 20%, transparent)`,
+              backgroundColor: `color-mix(in srgb, ${getSeverityColor(severity)} 15%, transparent)`,
               color: getSeverityColor(severity),
             }}
           >
@@ -146,27 +148,33 @@ function InsightCard({ insight, maxFrequency, showSeverity = false }: {
           </span>
         )}
       </div>
-      <div className="mb-3">
+
+      <div className="mb-4">
         <FrequencyBar frequency={insight.frequency} maxFrequency={maxFrequency} />
       </div>
-      <div className="flex items-center justify-between text-sm">
-        <span style={{ color: 'var(--color-text-secondary)' }}>
-          {insight.frequency} mentions
+
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium text-[var(--color-text-secondary)] tabular-nums">
+          {insight.frequency.toLocaleString()} mentions
         </span>
         <div className="flex items-center gap-2">
           <span
             className="w-2 h-2 rounded-full"
             style={{ backgroundColor: getSentimentColor(insight.sentiment) }}
           />
-          <span style={{ color: 'var(--color-text-muted)' }}>
+          <span className="text-sm text-[var(--color-text-muted)]">
             {getSentimentLabel(insight.sentiment)}
           </span>
         </div>
       </div>
+
       {insight.sources.length > 0 && (
-        <p className="mt-2 text-xs" style={{ color: 'var(--color-text-muted)' }}>
-          Sources: {insight.sources.slice(0, 3).join(', ')}
-          {insight.sources.length > 3 && ` +${insight.sources.length - 3} more`}
+        <p className="mt-3 pt-3 border-t border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)]">
+          <span className="text-[var(--color-text-secondary)]">Sources:</span>{' '}
+          {insight.sources.slice(0, 3).join(', ')}
+          {insight.sources.length > 3 && (
+            <span className="text-[var(--color-primary)]"> +{insight.sources.length - 3} more</span>
+          )}
         </p>
       )}
     </div>
@@ -175,31 +183,24 @@ function InsightCard({ insight, maxFrequency, showSeverity = false }: {
 
 function LanguagePatternCard({ pattern }: { pattern: LanguagePattern }) {
   return (
-    <div className="card">
-      <div className="mb-3">
-        <span
-          className="inline-block px-3 py-1 rounded-full text-sm font-medium"
-          style={{
-            background: 'linear-gradient(135deg, var(--color-primary), var(--color-secondary))',
-          }}
-        >
-          "{pattern.pattern}"
+    <div className="group surface p-5 hover:border-[var(--color-border-emphasis)] transition-all duration-200">
+      <div className="mb-4">
+        <span className="inline-block px-4 py-1.5 rounded-full text-sm font-semibold text-[var(--color-text-inverted)] bg-gradient-to-r from-[var(--color-primary)] to-[var(--color-accent)]">
+          &ldquo;{pattern.pattern}&rdquo;
         </span>
       </div>
-      <p className="text-sm mb-3" style={{ color: 'var(--color-text-secondary)' }}>
+
+      <p className="text-sm text-[var(--color-text-secondary)] mb-4 leading-relaxed">
         {pattern.context}
       </p>
-      <div className="space-y-2">
+
+      <div className="space-y-2.5">
         {pattern.examples.slice(0, 2).map((example, idx) => (
           <p
             key={idx}
-            className="text-sm italic pl-3"
-            style={{
-              borderLeft: '2px solid var(--color-accent)',
-              color: 'var(--color-text-muted)',
-            }}
+            className="text-sm italic pl-4 text-[var(--color-text-muted)] border-l-2 border-[var(--color-accent)]"
           >
-            "{example}"
+            &ldquo;{example}&rdquo;
           </p>
         ))}
       </div>
@@ -212,20 +213,20 @@ function CompetitorTable({ competitors }: { competitors: CompetitorMention[] }) 
     <div className="overflow-x-auto">
       <table className="w-full">
         <thead>
-          <tr style={{ borderBottom: '1px solid var(--color-border)' }}>
-            <th className="text-left py-3 px-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+          <tr className="border-b border-[var(--color-border)]">
+            <th className="text-left py-4 px-5 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
               Competitor
             </th>
-            <th className="text-center py-3 px-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+            <th className="text-center py-4 px-5 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
               Sentiment
             </th>
-            <th className="text-center py-3 px-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+            <th className="text-center py-4 px-5 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
               Mentions
             </th>
-            <th className="text-left py-3 px-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+            <th className="text-left py-4 px-5 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
               Strengths
             </th>
-            <th className="text-left py-3 px-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+            <th className="text-left py-4 px-5 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
               Weaknesses
             </th>
           </tr>
@@ -234,46 +235,47 @@ function CompetitorTable({ competitors }: { competitors: CompetitorMention[] }) 
           {competitors.map((competitor, idx) => (
             <tr
               key={idx}
-              style={{ borderBottom: '1px solid var(--color-border)' }}
-              className="hover:bg-card-hover transition-colors"
+              className="border-b border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-hover)] transition-colors"
             >
-              <td className="py-3 px-4 font-medium">{competitor.name}</td>
-              <td className="py-3 px-4 text-center">
+              <td className="py-4 px-5">
+                <span className="font-semibold text-[var(--color-text-primary)]">
+                  {competitor.name}
+                </span>
+              </td>
+              <td className="py-4 px-5">
                 <div className="flex items-center justify-center gap-2">
                   <span
-                    className="w-2 h-2 rounded-full"
+                    className="w-2.5 h-2.5 rounded-full"
                     style={{ backgroundColor: getSentimentColor(competitor.sentiment) }}
                   />
-                  <span>{(competitor.sentiment * 100).toFixed(0)}%</span>
+                  <span className="font-medium tabular-nums text-[var(--color-text-secondary)]">
+                    {(competitor.sentiment * 100).toFixed(0)}%
+                  </span>
                 </div>
               </td>
-              <td className="py-3 px-4 text-center">{competitor.mentions}</td>
-              <td className="py-3 px-4">
-                <div className="flex flex-wrap gap-1">
+              <td className="py-4 px-5 text-center">
+                <span className="font-semibold tabular-nums text-[var(--color-text-primary)]">
+                  {competitor.mentions.toLocaleString()}
+                </span>
+              </td>
+              <td className="py-4 px-5">
+                <div className="flex flex-wrap gap-1.5">
                   {competitor.strengths.slice(0, 2).map((s, i) => (
                     <span
                       key={i}
-                      className="px-2 py-0.5 rounded text-xs"
-                      style={{
-                        backgroundColor: 'color-mix(in srgb, var(--color-success) 20%, transparent)',
-                        color: 'var(--color-success)',
-                      }}
+                      className="px-2 py-1 rounded-md text-xs font-medium bg-[var(--color-success-subtle)] text-[var(--color-success)]"
                     >
                       {s}
                     </span>
                   ))}
                 </div>
               </td>
-              <td className="py-3 px-4">
-                <div className="flex flex-wrap gap-1">
+              <td className="py-4 px-5">
+                <div className="flex flex-wrap gap-1.5">
                   {competitor.weaknesses.slice(0, 2).map((w, i) => (
                     <span
                       key={i}
-                      className="px-2 py-0.5 rounded text-xs"
-                      style={{
-                        backgroundColor: 'color-mix(in srgb, var(--color-error) 20%, transparent)',
-                        color: 'var(--color-error)',
-                      }}
+                      className="px-2 py-1 rounded-md text-xs font-medium bg-[var(--color-error-subtle)] text-[var(--color-error)]"
                     >
                       {w}
                     </span>
@@ -294,34 +296,40 @@ function FormatPreferenceCard({ format, trust, fatigue }: {
   fatigue: number;
 }) {
   return (
-    <div className="card">
-      <h4 className="font-medium mb-3">{format}</h4>
-      <div className="space-y-3">
+    <div className="surface p-5 hover:border-[var(--color-border-emphasis)] transition-all duration-200">
+      <h4 className="font-semibold text-[var(--color-text-primary)] mb-4">{format}</h4>
+
+      <div className="space-y-4">
+        {/* Trust Score */}
         <div>
-          <div className="flex justify-between text-sm mb-1">
-            <span style={{ color: 'var(--color-text-secondary)' }}>Trust</span>
-            <span style={{ color: 'var(--color-success)' }}>{(trust * 100).toFixed(0)}%</span>
+          <div className="flex justify-between items-center mb-2">
+            <span className="text-sm text-[var(--color-text-secondary)]">Trust Score</span>
+            <span className="text-sm font-semibold text-[var(--color-success)] tabular-nums">
+              {(trust * 100).toFixed(0)}%
+            </span>
           </div>
-          <div className="w-full h-2 rounded-full" style={{ backgroundColor: 'var(--color-border)' }}>
+          <div className="w-full h-2 rounded-full bg-[var(--color-border)]">
             <div
-              className="h-full rounded-full"
-              style={{
-                width: `${trust * 100}%`,
-                backgroundColor: 'var(--color-success)',
-              }}
+              className="h-full rounded-full bg-[var(--color-success)] transition-all duration-500"
+              style={{ width: `${trust * 100}%` }}
             />
           </div>
         </div>
+
+        {/* Fatigue Level */}
         <div>
-          <div className="flex justify-between text-sm mb-1">
-            <span style={{ color: 'var(--color-text-secondary)' }}>Fatigue</span>
-            <span style={{ color: fatigue > 0.4 ? 'var(--color-warning)' : 'var(--color-text-muted)' }}>
+          <div className="flex justify-between items-center mb-2">
+            <span className="text-sm text-[var(--color-text-secondary)]">Fatigue Level</span>
+            <span
+              className="text-sm font-semibold tabular-nums"
+              style={{ color: fatigue > 0.4 ? 'var(--color-warning)' : 'var(--color-text-muted)' }}
+            >
               {(fatigue * 100).toFixed(0)}%
             </span>
           </div>
-          <div className="w-full h-2 rounded-full" style={{ backgroundColor: 'var(--color-border)' }}>
+          <div className="w-full h-2 rounded-full bg-[var(--color-border)]">
             <div
-              className="h-full rounded-full"
+              className="h-full rounded-full transition-all duration-500"
               style={{
                 width: `${fatigue * 100}%`,
                 backgroundColor: fatigue > 0.4 ? 'var(--color-warning)' : 'var(--color-text-muted)',
@@ -341,94 +349,142 @@ export default function IntelligencePage() {
   const maxPainPointFrequency = Math.max(...MOCK_PACK_DATA.painPoints.map(p => p.frequency));
   const maxObjectionFrequency = Math.max(...MOCK_PACK_DATA.objections.map(o => o.frequency));
 
-  const tabs: Array<{ key: TabKey; label: string }> = [
-    { key: 'painPoints', label: 'Pain Points' },
-    { key: 'objections', label: 'Objections' },
-    { key: 'languagePatterns', label: 'Language Patterns' },
-    { key: 'competitors', label: 'Competitor Landscape' },
+  const tabs: Array<{ key: TabKey; label: string; count?: number }> = [
+    { key: 'painPoints', label: 'Pain Points', count: MOCK_PACK_DATA.painPoints.length },
+    { key: 'objections', label: 'Objections', count: MOCK_PACK_DATA.objections.length },
+    { key: 'languagePatterns', label: 'Language Patterns', count: MOCK_PACK_DATA.languagePatterns.length },
+    { key: 'competitors', label: 'Competitor Landscape', count: MOCK_PACK_DATA.competitors.length },
     { key: 'formats', label: 'Format Preferences' },
   ];
 
   return (
-    <div className="min-h-screen p-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-bold gradient-text">Category Intelligence</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }} className="mt-1">
-            CISE (Category Intelligence Source Engine) insights and analytics
-          </p>
+    <div className="min-h-screen bg-[var(--color-background)] p-6 lg:p-8">
+      {/* Page Header */}
+      <header className="mb-8">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div>
+            <h1 className="font-display text-3xl lg:text-4xl font-medium tracking-tight text-[var(--color-text-primary)]">
+              Category Intelligence
+            </h1>
+            <p className="mt-2 text-[var(--color-text-secondary)] flex items-center gap-2">
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-primary)]" />
+              CISE (Category Intelligence Source Engine) insights and analytics
+            </p>
+          </div>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="input max-w-[280px] text-sm font-medium"
+          >
+            {SUPPORTED_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {formatCategoryLabel(cat)}
+              </option>
+            ))}
+          </select>
         </div>
-        <select
-          value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
-          className="px-4 py-2 rounded-lg font-medium cursor-pointer"
-          style={{
-            backgroundColor: 'var(--color-card)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-text-primary)',
-          }}
-        >
-          {SUPPORTED_CATEGORIES.map((cat) => (
-            <option key={cat} value={cat}>
-              {formatCategoryLabel(cat)}
-            </option>
-          ))}
-        </select>
-      </div>
+      </header>
 
       {/* Status Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-        <div className="card">
-          <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>Sources Scraped</p>
-          <p className="text-2xl font-bold mt-1">{MOCK_STATUS.sourcesScraped.toLocaleString()}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6 mb-8">
+        <div className="surface p-5">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-medium text-[var(--color-text-muted)] uppercase tracking-wide">
+              Sources Scraped
+            </p>
+            <div className="w-8 h-8 rounded-lg bg-[var(--color-primary-subtle)] flex items-center justify-center">
+              <svg className="w-4 h-4 text-[var(--color-primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+              </svg>
+            </div>
+          </div>
+          <p className="text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
+            {MOCK_STATUS.sourcesScraped.toLocaleString()}
+          </p>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             Across reviews, forums, social
           </p>
         </div>
-        <div className="card">
-          <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>Extractions Completed</p>
-          <p className="text-2xl font-bold mt-1">{MOCK_STATUS.extractionsCompleted.toLocaleString()}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+
+        <div className="surface p-5">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-medium text-[var(--color-text-muted)] uppercase tracking-wide">
+              Extractions
+            </p>
+            <div className="w-8 h-8 rounded-lg bg-[var(--color-secondary)]/20 flex items-center justify-center">
+              <svg className="w-4 h-4 text-[var(--color-secondary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+              </svg>
+            </div>
+          </div>
+          <p className="text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
+            {MOCK_STATUS.extractionsCompleted.toLocaleString()}
+          </p>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             Pain points, desires, triggers
           </p>
         </div>
-        <div className="card">
-          <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>Pack Freshness</p>
-          <p className="text-2xl font-bold mt-1 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--color-success)' }} />
-            {MOCK_STATUS.packFreshness}
-          </p>
-          <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+
+        <div className="surface p-5">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-medium text-[var(--color-text-muted)] uppercase tracking-wide">
+              Pack Freshness
+            </p>
+            <div className="w-8 h-8 rounded-lg bg-[var(--color-success-subtle)] flex items-center justify-center">
+              <svg className="w-4 h-4 text-[var(--color-success)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-success)] animate-pulse" />
+            <p className="text-3xl font-bold text-[var(--color-text-primary)]">
+              {MOCK_STATUS.packFreshness}
+            </p>
+          </div>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             Last refreshed
           </p>
         </div>
-      </div>
+      </section>
 
-      {/* Tabs */}
-      <div
-        className="flex gap-1 p-1 rounded-lg mb-6 overflow-x-auto"
-        style={{ backgroundColor: 'var(--color-card)' }}
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className="px-4 py-2 rounded-md font-medium whitespace-nowrap transition-colors"
-            style={{
-              backgroundColor: activeTab === tab.key ? 'var(--color-primary)' : 'transparent',
-              color: activeTab === tab.key ? 'white' : 'var(--color-text-secondary)',
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Tab Navigation */}
+      <nav className="mb-8">
+        <div className="flex gap-1 p-1.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-subtle)] overflow-x-auto">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`
+                relative px-5 py-2.5 rounded-lg text-sm font-semibold whitespace-nowrap transition-all duration-200
+                ${activeTab === tab.key
+                  ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)] shadow-[var(--shadow-glow)]'
+                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]'
+                }
+              `}
+            >
+              {tab.label}
+              {tab.count !== undefined && (
+                <span className={`
+                  ml-2 px-1.5 py-0.5 text-xs font-bold rounded-md
+                  ${activeTab === tab.key
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
+                  }
+                `}>
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </nav>
 
       {/* Tab Content */}
-      <div>
+      <section>
         {activeTab === 'painPoints' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
             {MOCK_PACK_DATA.painPoints.map((insight, idx) => (
               <InsightCard
                 key={idx}
@@ -440,7 +496,7 @@ export default function IntelligencePage() {
         )}
 
         {activeTab === 'objections' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
             {MOCK_PACK_DATA.objections.map((insight, idx) => (
               <InsightCard
                 key={idx}
@@ -453,7 +509,7 @@ export default function IntelligencePage() {
         )}
 
         {activeTab === 'languagePatterns' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
             {MOCK_PACK_DATA.languagePatterns.map((pattern, idx) => (
               <LanguagePatternCard key={idx} pattern={pattern} />
             ))}
@@ -461,13 +517,13 @@ export default function IntelligencePage() {
         )}
 
         {activeTab === 'competitors' && (
-          <div className="card p-0 overflow-hidden">
+          <div className="surface overflow-hidden">
             <CompetitorTable competitors={MOCK_PACK_DATA.competitors} />
           </div>
         )}
 
         {activeTab === 'formats' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
             {FORMAT_PREFERENCES.map((pref, idx) => (
               <FormatPreferenceCard
                 key={idx}
@@ -478,7 +534,7 @@ export default function IntelligencePage() {
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
