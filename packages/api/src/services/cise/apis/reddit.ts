@@ -127,17 +127,35 @@ interface ExtractedComment {
 }
 
 let lastRequestTime = 0;
+let rateLimitLock: Promise<void> | null = null;
 
 /**
- * Enforces Reddit's rate limit of 1 request per 2 seconds
+ * Enforces Reddit's rate limit of 1 request per 2 seconds.
+ * Uses a lock to prevent race conditions with concurrent requests.
  */
 async function enforceRateLimit(): Promise<void> {
-  const now = Date.now();
-  const elapsed = now - lastRequestTime;
-  if (elapsed < RATE_LIMIT_MS) {
-    await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_MS - elapsed));
+  // Wait for any pending rate limit operation to complete
+  while (rateLimitLock) {
+    await rateLimitLock;
   }
-  lastRequestTime = Date.now();
+
+  // Create a new lock
+  let releaseLock: () => void;
+  rateLimitLock = new Promise((resolve) => {
+    releaseLock = resolve;
+  });
+
+  try {
+    const now = Date.now();
+    const elapsed = now - lastRequestTime;
+    if (elapsed < RATE_LIMIT_MS) {
+      await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_MS - elapsed));
+    }
+    lastRequestTime = Date.now();
+  } finally {
+    rateLimitLock = null;
+    releaseLock!();
+  }
 }
 
 /**
@@ -183,7 +201,7 @@ async function searchSubreddit(
     params.set('after', after);
   }
 
-  const url = `https://www.reddit.com/r/${subreddit}/search.json?${params.toString()}`;
+  const url = `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/search.json?${params.toString()}`;
   const response = await fetchRedditJson<RedditSearchResponse>(url);
 
   return {

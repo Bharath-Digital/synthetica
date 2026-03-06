@@ -213,14 +213,14 @@ export class SessionOrchestrator {
         brandId: '',
         type: 'full_strategy',
         status: 'generating',
-        theme: null,
+        theme: undefined,
         anglesCount: angles.length,
         formats: [...new Set(formats.map((f) => f.format))],
         personasCount: personas.length,
         jurySize: personas.length,
         llmCostUsd: 0,
         createdAt: new Date().toISOString(),
-        completedAt: null,
+        completedAt: undefined,
       };
       const matrix = matrixBuilder.build(session, themes, angles, formats, personas);
       const gatedCells = matrixBuilder.getGatedCells(matrix);

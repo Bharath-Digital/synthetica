@@ -96,13 +96,13 @@ export default function ConsentPage() {
 
   const handleApproveDeletion = (id: string) => {
     setDeletionRequests(prev =>
-      prev.map(req => req.id === id ? { ...req, status: 'approved' as const } : req)
+      prev.map(req => req.id === id && req.status === 'pending' ? { ...req, status: 'approved' as const } : req)
     );
   };
 
   const handleExecuteDeletion = (id: string) => {
     setDeletionRequests(prev =>
-      prev.map(req => req.id === id ? {
+      prev.map(req => req.id === id && req.status === 'approved' ? {
         ...req,
         status: 'executed' as const,
         executedAt: new Date().toISOString(),
@@ -111,7 +111,21 @@ export default function ConsentPage() {
     );
   };
 
+  const isValidEmail = (email: string): boolean => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+  };
+
   const handleGenerateDPA = () => {
+    // Validate email fields
+    if (dpaForm.contactEmail && !isValidEmail(dpaForm.contactEmail)) {
+      alert('Please enter a valid contact email address');
+      return;
+    }
+    if (dpaForm.dpoEmail && !isValidEmail(dpaForm.dpoEmail)) {
+      alert('Please enter a valid DPO email address');
+      return;
+    }
     // In production, this would generate a PDF
     alert('DPA document generated! (Mock - would download PDF in production)');
   };
@@ -474,7 +488,9 @@ export default function ConsentPage() {
                       {req.status.toUpperCase()}
                     </span>
                   </div>
-                  <p className="text-text-secondary text-sm">{req.email}</p>
+                  <p className="text-text-secondary text-sm">
+                    <span ref={(el) => { if (el) el.textContent = req.email; }} />
+                  </p>
                   <p className="text-text-muted text-xs mt-1">
                     Requested: {formatDate(req.requestedAt)}
                     {req.executedAt && ` • Executed: ${formatDate(req.executedAt)}`}

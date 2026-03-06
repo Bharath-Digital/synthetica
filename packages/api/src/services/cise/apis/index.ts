@@ -217,7 +217,7 @@ export async function runAPIScraper(config: APIScraperConfig): Promise<APIScrape
         ]
           .filter(Boolean)
           .join('\n'),
-        url: ad.adLibraryUrl || null,
+        url: ad.adLibraryUrl || undefined,
         scrapedAt,
         language: 'en',
       }));

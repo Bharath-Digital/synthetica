@@ -84,7 +84,8 @@ function CreateBrandModal({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setLoading(true);
 
-    // TODO: Call API to create brand
+    // TODO(#37): Call API to create brand - integrate with /api/v1/brands endpoint
+    // Loading state is currently mocked with setTimeout; replace with actual API call
     console.log('Creating brand:', { name, category });
 
     setTimeout(() => {

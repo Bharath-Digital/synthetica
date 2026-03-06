@@ -1,8 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { INDIAN_STATES, NCCS_CLASSES, NCCS_DESCRIPTIONS } from '@synthetica/shared';
 import type { NCCSClass } from '@synthetica/shared';
+
+// NCCS color palette using CSS custom properties pattern
+// These colors are data visualization specific and intentionally hardcoded for chart consistency
+const NCCS_COLORS: Record<NCCSClass, string> = {
+  A1: 'var(--chart-purple-600, #8B5CF6)',
+  A2: 'var(--chart-purple-400, #A78BFA)',
+  A3: 'var(--chart-purple-300, #C4B5FD)',
+  B1: 'var(--chart-blue-500, #3B82F6)',
+  B2: 'var(--chart-blue-400, #60A5FA)',
+  C1: 'var(--chart-emerald-500, #10B981)',
+  C2: 'var(--chart-emerald-400, #34D399)',
+  D: 'var(--chart-amber-500, #F59E0B)',
+  E1: 'var(--chart-orange-500, #F97316)',
+  E2: 'var(--chart-red-500, #EF4444)',
+};
 
 type TabKey = 'overview' | 'spending' | 'digitalAccess' | 'consumerSentiment' | 'personas';
 

@@ -278,8 +278,8 @@ export function createPipelineFromEnv(env: {
       throw new Error(`Unsupported LLM_PROVIDER: ${provider}`);
   }
 
-  if (!apiKey) {
-    throw new Error(`Missing API key for provider: ${provider}`);
+  if (!apiKey || apiKey.trim().length === 0) {
+    throw new Error(`Missing or empty API key for provider: ${provider}. Check your environment variables.`);
   }
 
   return new ExtractionPipeline({ provider, apiKey });

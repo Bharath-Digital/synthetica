@@ -3,7 +3,9 @@ import type { HonoEnv } from '../types.js';
 import { RATE_LIMITS } from '@synthetica/shared';
 
 // In-memory rate limit store
-// Note: This is per-worker instance. For production, use Durable Objects or KV
+// WARNING: This is per-worker instance and NOT suitable for production.
+// TODO: Migrate to Cloudflare Durable Objects or KV for distributed rate limiting.
+// See: https://developers.cloudflare.com/durable-objects/
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
 // Clean up expired entries periodically

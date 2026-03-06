@@ -67,10 +67,9 @@ app.post('/import/csv', async (c) => {
 
     // Return appropriate status based on result
     if (result.errors.length > 0 && result.imported === 0) {
-      return c.json<ApiResponse<ImportSummary>>({
+      return c.json<ApiResponse<never>>({
         success: false,
-        error: 'Import failed - no campaigns were imported',
-        data: result,
+        error: `Import failed - no campaigns were imported: ${result.errors.slice(0, 3).join(', ')}`,
       }, 400);
     }
 
@@ -132,7 +131,7 @@ app.post('/connect', async (c) => {
     adAccountId: body.adAccountId,
     accessToken: '***redacted***',
     connectedAt: new Date().toISOString(),
-    lastSyncAt: null,
+    lastSyncAt: undefined,
   };
 
   return c.json<ApiResponse<ShadowConnection>>({

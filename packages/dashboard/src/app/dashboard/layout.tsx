@@ -8,15 +8,15 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <AuthGuard>
-      <div className="flex min-h-screen">
-        <Sidebar />
-        <main className="flex-1 ml-64 p-8">
-          <ErrorBoundary>
+    <ErrorBoundary>
+      <AuthGuard>
+        <div className="flex min-h-screen">
+          <Sidebar />
+          <main className="flex-1 ml-64 p-8">
             {children}
-          </ErrorBoundary>
-        </main>
-      </div>
-    </AuthGuard>
+          </main>
+        </div>
+      </AuthGuard>
+    </ErrorBoundary>
   );
 }

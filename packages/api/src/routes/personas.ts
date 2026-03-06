@@ -62,7 +62,7 @@ app.get('/:category/:geo', async (c) => {
       personaJson: JSON.parse(row.persona_json),
       demographicSource: row.demographic_source as PersonaConfig['demographicSource'],
       accuracyTier: row.accuracy_tier as PersonaConfig['accuracyTier'],
-      calibrationScore: row.calibration_score,
+      calibrationScore: row.calibration_score ?? undefined,
     }));
 
     return c.json<ApiResponse<PersonaConfig[]>>({
@@ -209,7 +209,7 @@ app.post('/jury', async (c) => {
       personaJson: JSON.parse(row.persona_json),
       demographicSource: row.demographic_source as PersonaConfig['demographicSource'],
       accuracyTier: row.accuracy_tier as PersonaConfig['accuracyTier'],
-      calibrationScore: row.calibration_score,
+      calibrationScore: row.calibration_score ?? undefined,
     }));
 
     if (availablePersonas.length === 0) {

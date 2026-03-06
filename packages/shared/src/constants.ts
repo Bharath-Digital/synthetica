@@ -122,6 +122,10 @@ export const FORMAT_LABELS: Record<typeof SUPPORTED_FORMATS[number], string> = {
 // Indian Geos
 // ============================================
 
+/**
+ * Indian States (28 states)
+ * Note: 'delhi' is the canonical form for NCT of Delhi (National Capital Territory)
+ */
 export const INDIAN_STATES = [
   'andhra_pradesh',
   'arunachal_pradesh',
@@ -151,7 +155,6 @@ export const INDIAN_STATES = [
   'uttar_pradesh',
   'uttarakhand',
   'west_bengal',
-  'delhi',
 ] as const;
 
 export const METRO_CITIES = [
@@ -180,19 +183,37 @@ export const TIER2_CITIES = [
   'chandigarh',
 ] as const;
 
-// Union Territories
+/**
+ * Union Territories (8 UTs)
+ * Canonical forms: 'delhi' and 'chandigarh' (without _ut suffix)
+ */
 export const UNION_TERRITORIES = [
   'andaman_nicobar',
-  'chandigarh_ut',
+  'chandigarh',
   'dadra_nagar_haveli_daman_diu',
   'jammu_kashmir',
   'ladakh',
   'lakshadweep',
-  'delhi_ut',
+  'delhi',
   'puducherry',
 ] as const;
 
-// Combined Indian Geos: 28 states + 8 UTs = 36
+/**
+ * Aliases for Delhi - use for input normalization/lookup
+ * Canonical form is 'delhi'
+ */
+export const DELHI_ALIASES = ['delhi', 'delhi_ut', 'nct_delhi', 'new_delhi'] as const;
+
+/**
+ * Aliases for Chandigarh - use for input normalization/lookup
+ * Canonical form is 'chandigarh'
+ */
+export const CHANDIGARH_ALIASES = ['chandigarh', 'chandigarh_ut'] as const;
+
+/**
+ * Combined Indian Geos: 28 states + 8 UTs = 36
+ * Canonical forms used: 'delhi' and 'chandigarh' (simple, no _ut suffix)
+ */
 export const INDIAN_GEOS = [
   // 28 States
   'andhra_pradesh',
@@ -223,9 +244,9 @@ export const INDIAN_GEOS = [
   'uttar_pradesh',
   'uttarakhand',
   'west_bengal',
-  // 8 Union Territories
+  // 8 Union Territories (canonical forms)
   'andaman_nicobar',
-  'chandigarh_ut',
+  'chandigarh',
   'dadra_nagar_haveli_daman_diu',
   'delhi',
   'jammu_kashmir',
@@ -262,6 +283,17 @@ export const EXTRACTION_TYPE_LABELS: Record<ExtractionType, string> = {
 // NCCS Classes (India)
 // ============================================
 
+/**
+ * NCCS_CLASSES: Full 10-tier New Consumer Classification System
+ * Used for granular demographic segmentation and persona generation.
+ * Based on education level of chief earner + household durables ownership.
+ *
+ * - A1-A3: Upper socioeconomic strata (graduate+, high durables)
+ * - B1-B2: Middle socioeconomic strata (some college/SSC, moderate durables)
+ * - C1-C2: Lower-middle strata (primary/some high school, basic durables)
+ * - D: Lower strata (illiterate/below primary, minimal durables)
+ * - E1-E2: Rural variants (E1=rural upper, E2=rural mass)
+ */
 export const NCCS_CLASSES = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2', 'D', 'E1', 'E2'] as const;
 export type NCCSClass = typeof NCCS_CLASSES[number];
 
@@ -278,7 +310,14 @@ export const NCCS_DESCRIPTIONS: Record<NCCSClass, string> = {
   E2: 'Rural Mass',
 };
 
-// NCCS Categories (9 tiers - A, B, C, D, E with sub-tiers merged for targeting)
+/**
+ * NCCS_CATEGORIES: Simplified 9-tier system for ad targeting
+ * Used when platforms/APIs don't support the full 10-tier granularity.
+ * E1 and E2 are merged into single 'E' category for targeting simplicity.
+ *
+ * Use NCCS_CLASSES (10 tiers) for: persona generation, demographic analysis
+ * Use NCCS_CATEGORIES (9 tiers) for: ad platform targeting, simplified segmentation
+ */
 export const NCCS_CATEGORIES = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2', 'D', 'E'] as const;
 export type NCCSCategory = typeof NCCS_CATEGORIES[number];
 

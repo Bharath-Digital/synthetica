@@ -22,6 +22,21 @@ import {
 const AMAZON_DOMAIN = 'amazon.in';
 const AMAZON_BASE_URL = 'https://www.amazon.in';
 
+/** ASIN format: 10 alphanumeric characters */
+const ASIN_PATTERN = /^[A-Z0-9]{10}$/;
+
+/** Maximum total items to scrape across all pages */
+const MAX_TOTAL_ITEMS = 1000;
+
+/**
+ * Validates ASIN format (Amazon Standard Identification Number)
+ * @param asin - The ASIN to validate
+ * @returns true if valid, false otherwise
+ */
+function isValidAsin(asin: string): boolean {
+  return ASIN_PATTERN.test(asin.toUpperCase());
+}
+
 /** Configuration for Amazon scraper */
 export interface AmazonScraperConfig {
   /** Amazon Standard Identification Number */
@@ -158,7 +173,7 @@ function parseReviewBlock(reviewHtml: string, url: string): ScrapedReview | null
     rating,
     title,
     body,
-    date,
+    date: date ?? new Date().toISOString(),
     verifiedPurchase,
     sentiment: classifyReviewSentiment(rating),
     platform: 'amazon.in',
@@ -244,6 +259,16 @@ export async function scrapeAmazonReviews(
 ): Promise<AmazonScraperResult> {
   const { asin, category, maxPages = 10, filterStars } = config;
 
+  // Validate ASIN format
+  if (!isValidAsin(asin)) {
+    throw new ScraperError(
+      `Invalid ASIN format: "${asin}". ASIN must be 10 alphanumeric characters.`,
+      'amazon',
+      '',
+      400
+    );
+  }
+
   clearDeduplicationCache();
 
   const reviews: ScrapedReview[] = [];
@@ -270,6 +295,11 @@ export async function scrapeAmazonReviews(
     }
 
     for (const block of reviewBlocks) {
+      // Enforce total items limit
+      if (reviews.length >= MAX_TOTAL_ITEMS) {
+        break;
+      }
+
       const review = parseReviewBlock(block, url);
 
       if (review) {
@@ -284,6 +314,11 @@ export async function scrapeAmazonReviews(
     }
 
     pagesScraped++;
+
+    // Stop if we've hit the total items limit
+    if (reviews.length >= MAX_TOTAL_ITEMS) {
+      break;
+    }
 
     if (!hasNextPage(html, page)) {
       break;
@@ -322,6 +357,11 @@ export async function scrapeAmazonCategory(
   clearDeduplicationCache();
 
   for (const asin of asins) {
+    // Stop if we've hit the total items limit
+    if (allReviews.length >= MAX_TOTAL_ITEMS) {
+      break;
+    }
+
     try {
       const result = await scrapeAmazonReviews({
         asin,
@@ -334,7 +374,7 @@ export async function scrapeAmazonCategory(
       totalPages += result.pagesScraped;
     } catch (error) {
       // Log error but continue with other ASINs
-      console.error(`Failed to scrape ASIN ${asin}:`, error);
+      console.error(`Failed to scrape ASIN "${asin}":`, error instanceof Error ? error.message : 'Unknown error');
     }
   }
 

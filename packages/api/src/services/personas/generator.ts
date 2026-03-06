@@ -276,7 +276,7 @@ export class PersonaGenerator {
       personaJson: personaDefinition,
       demographicSource: hasRichDemographics ? 'hces' : 'cise_derived',
       accuracyTier,
-      calibrationScore: null,
+      calibrationScore: undefined,
     };
   }
 

@@ -3,6 +3,9 @@
  * CF Workers compatible utilities for web scraping
  */
 
+/** Maximum size for deduplication LRU cache */
+const MAX_DEDUP_CACHE_SIZE = 10000;
+
 /** User-Agent strings for rotation */
 const USER_AGENTS: readonly string[] = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -155,30 +158,47 @@ export async function waitForRateLimit(domain: string): Promise<void> {
   state.lastRequestTime = Date.now();
 }
 
+/** Pre-compiled regex patterns for HTML stripping (optimization) */
+const HTML_STRIP_PATTERNS = {
+  scriptStyle: /<(script|style)[^>]*>[\s\S]*?<\/\1>/gi,
+  tags: /<[^>]+>/g,
+  whitespace: /\s+/g,
+} as const;
+
+/** HTML entity decode map */
+const HTML_ENTITIES: Record<string, string> = {
+  '&nbsp;': ' ',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#x27;': "'",
+};
+
 /**
  * Strips HTML tags and normalizes whitespace
+ * Optimized with pre-compiled regex patterns
  * @param html - The HTML string to clean
  * @returns Plain text with normalized whitespace
  */
 export function stripHtml(html: string): string {
-  return html
-    // Remove script and style elements entirely
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-    // Remove HTML tags
-    .replace(/<[^>]+>/g, ' ')
-    // Decode common HTML entities
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&#x27;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
-    // Normalize whitespace
-    .replace(/\s+/g, ' ')
-    .trim();
+  // Remove script and style elements in one pass
+  let result = html.replace(HTML_STRIP_PATTERNS.scriptStyle, '');
+
+  // Remove HTML tags
+  result = result.replace(HTML_STRIP_PATTERNS.tags, ' ');
+
+  // Decode common HTML entities
+  for (const [entity, char] of Object.entries(HTML_ENTITIES)) {
+    result = result.split(entity).join(char);
+  }
+
+  // Decode numeric entities
+  result = result.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+
+  // Normalize whitespace
+  return result.replace(HTML_STRIP_PATTERNS.whitespace, ' ').trim();
 }
 
 /**
@@ -239,11 +259,50 @@ export async function createContentHash(content: string): Promise<string> {
   return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Set of seen content hashes for deduplication */
-const seenHashes = new Set<string>();
+/**
+ * Simple LRU cache for deduplication with bounded size.
+ * Uses a Map which maintains insertion order in JS.
+ */
+class LRUCache {
+  private cache = new Map<string, boolean>();
+  private readonly maxSize: number;
+
+  constructor(maxSize: number) {
+    this.maxSize = maxSize;
+  }
+
+  has(key: string): boolean {
+    if (this.cache.has(key)) {
+      // Move to end (most recently used)
+      this.cache.delete(key);
+      this.cache.set(key, true);
+      return true;
+    }
+    return false;
+  }
+
+  add(key: string): void {
+    // If at capacity, remove oldest entry (first in Map)
+    if (this.cache.size >= this.maxSize) {
+      const firstKey = this.cache.keys().next().value;
+      if (firstKey !== undefined) {
+        this.cache.delete(firstKey);
+      }
+    }
+    this.cache.set(key, true);
+  }
+
+  clear(): void {
+    this.cache.clear();
+  }
+}
+
+/** LRU cache for seen content hashes (bounded to prevent memory leaks) */
+const seenHashes = new LRUCache(MAX_DEDUP_CACHE_SIZE);
 
 /**
  * Checks if content is a duplicate based on hash
+ * Uses LRU cache with max 10000 entries to prevent memory exhaustion
  * @param content - The content to check
  * @returns True if content is a duplicate
  */
@@ -266,9 +325,13 @@ export function clearDeduplicationCache(): void {
 /**
  * Parses a date string in various formats to ISO string
  * @param dateStr - The date string to parse
- * @returns ISO date string or the original string if parsing fails
+ * @returns ISO date string or null if parsing fails (never returns original string to ensure consistent types)
  */
-export function parseReviewDate(dateStr: string): string {
+export function parseReviewDate(dateStr: string): string | null {
+  if (!dateStr || typeof dateStr !== 'string') {
+    return null;
+  }
+
   // Common date formats from Indian e-commerce sites
   const patterns: Array<{ regex: RegExp; handler: (match: RegExpMatchArray) => Date | null }> = [
     // "Reviewed in India on 15 December 2024"
@@ -320,7 +383,7 @@ export function parseReviewDate(dateStr: string): string {
     }
   }
 
-  return dateStr;
+  return null;
 }
 
 /**

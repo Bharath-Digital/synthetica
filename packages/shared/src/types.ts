@@ -1,24 +1,119 @@
 // ============================================
+// Domain-Specific Union Types
+// ============================================
+
+/**
+ * Supported Indian languages for content and targeting
+ */
+export type Language = 'en' | 'hi' | 'ta' | 'te' | 'kn' | 'ml' | 'bn' | 'mr' | 'gu';
+
+/**
+ * NCCS class for ad targeting (simplified 9-tier)
+ * @see NCCS_CATEGORIES in constants.ts for targeting
+ * @see NCCS_CLASSES in constants.ts for full 10-tier granularity
+ */
+export type NccsClass = 'A1' | 'A2' | 'A3' | 'B1' | 'B2' | 'C1' | 'C2' | 'D' | 'E';
+
+/**
+ * City tier classification for targeting
+ */
+export type TierCity = 'tier1' | 'tier2' | 'tier3';
+
+/**
+ * Supported data collection platforms
+ */
+export type Platform = 'amazon_in' | 'flipkart' | 'reddit' | 'youtube' | 'quora' | 'twitter' | 'sharechat' | 'meta_adlib';
+
+/**
+ * Data source types for CISE pipeline
+ */
+export type CiseSourceType = 'review' | 'reddit' | 'youtube' | 'quora' | 'meta_adlib' | 'ad_reception' | 'twitter' | 'sharechat';
+
+/**
+ * Prediction stage in strategy matrix
+ */
+export type PredictionStage = 'concept' | 'execution' | 'composite';
+
+// ============================================
+// Extraction Data Types (for CISE pipeline)
+// ============================================
+
+/**
+ * Format preference extracted from ad reception analysis
+ */
+export interface FormatPreference {
+  format: string;
+  score: number;
+  reason: string;
+}
+
+/**
+ * Fatigue trigger extracted from ad reception analysis
+ */
+export interface FatigueTrigger {
+  trigger: string;
+  severity: 'low' | 'medium' | 'high';
+  context: string;
+}
+
+/**
+ * Structured product intelligence extraction data
+ */
+export interface ProductIntelligenceData {
+  painPoints: string[];
+  desires: string[];
+  triggers: string[];
+  objections: string[];
+  priceAnchors: string[];
+}
+
+/**
+ * Structured ad reception extraction data
+ */
+export interface AdReceptionData {
+  formatPreferences: FormatPreference[];
+  fatigueTriggers: FatigueTrigger[];
+}
+
+/**
+ * Union type for all extraction data shapes
+ */
+export type ExtractionData = ProductIntelligenceData | AdReceptionData | Record<string, unknown>;
+
+// ============================================
 // API Response Types
 // ============================================
 
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
+/**
+ * Discriminated union for API responses.
+ * Use success field to narrow the type.
+ *
+ * @example
+ * if (response.success) {
+ *   console.log(response.data); // T is available
+ * } else {
+ *   console.log(response.error); // string is available
+ * }
+ */
+export type ApiResponse<T> =
+  | { success: true; data: T }
+  | { success: false; error: string };
 
-export interface PaginatedResponse<T> {
-  success: boolean;
-  data?: T[];
-  pagination?: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-  error?: string;
-}
+/**
+ * Discriminated union for paginated API responses.
+ */
+export type PaginatedResponse<T> =
+  | {
+      success: true;
+      data: T[];
+      pagination: {
+        page: number;
+        pageSize: number;
+        total: number;
+        totalPages: number;
+      };
+    }
+  | { success: false; error: string };
 
 // ============================================
 // Organization
@@ -31,7 +126,7 @@ export interface Organization {
   name: string;
   plan: PlanTier;
   sessionCredits: number;
-  metaApiToken: string | null;
+  metaApiToken?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -45,20 +140,32 @@ export interface CreateOrganizationInput {
 // Brand
 // ============================================
 
+/**
+ * Brand entity representing a product/service being advertised.
+ * Brands belong to an organization and can have associated CISE packs.
+ */
 export interface Brand {
   id: string;
   orgId: string;
   name: string;
   category: string;
+  /**
+   * Target geographies for the brand.
+   * Values should be from IndianGeo type (see constants.ts INDIAN_GEOS).
+   * @see IndianGeo in constants.ts
+   */
   targetGeo: string[];
-  metaAdAccountId: string | null;
-  cisePackId: string | null;
+  metaAdAccountId?: string;
+  cisePackId?: string;
   createdAt: string;
 }
 
 export interface CreateBrandInput {
   name: string;
   category: string;
+  /**
+   * Target geographies. Use values from INDIAN_GEOS constant.
+   */
   targetGeo?: string[];
 }
 
@@ -69,19 +176,23 @@ export interface CreateBrandInput {
 export type SessionType = 'full_strategy' | 'angle_test' | 'format_test' | 'jury_only';
 export type SessionStatus = 'queued' | 'building_pack' | 'generating' | 'jury_scoring' | 'completed' | 'failed';
 
+/**
+ * Strategy session representing a single strategy generation run.
+ * Sessions consume credits and produce predictions in the strategy matrix.
+ */
 export interface StrategySession {
   id: string;
   brandId: string;
   type: SessionType;
   status: SessionStatus;
-  theme: string | null;
+  theme?: string;
   anglesCount: number;
   formats: string[];
   personasCount: number;
   jurySize: number;
   llmCostUsd: number;
   createdAt: string;
-  completedAt: string | null;
+  completedAt?: string;
 }
 
 export interface CreateSessionInput {
@@ -102,14 +213,15 @@ export interface Prediction {
   angle: string;
   format: string;
   personaType: string;
-  stage: string | null;
+  /** Prediction stage: concept, execution, or composite */
+  stage?: PredictionStage;
   score: number;
-  compositeScore: number | null;
-  percentileRank: number | null;
-  juryConsensus: number | null;
-  juryDetails: JuryDetails | null;
-  briefCard: BriefCard | null;
-  actualPerformance: ActualPerformance | null;
+  compositeScore?: number;
+  percentileRank?: number;
+  juryConsensus?: number;
+  juryDetails?: JuryDetails;
+  briefCard?: BriefCard;
+  actualPerformance?: ActualPerformance;
   createdAt: string;
 }
 
@@ -150,24 +262,33 @@ export interface ActualPerformance {
 export type SourceType = 'review' | 'forum' | 'social' | 'news' | 'survey' | 'report';
 export type ExtractionType = 'pain_point' | 'desire' | 'objection' | 'trigger' | 'language_pattern' | 'competitor_mention';
 
+/**
+ * CISE source record representing a scraped/collected data source.
+ * Sources are processed to extract insights for category packs.
+ */
 export interface CISESource {
   id: string;
   category: string;
   sourceType: SourceType;
-  platform: string | null;
-  rawText: string | null;
-  url: string | null;
+  platform?: string;
+  rawText?: string;
+  url?: string;
   scrapedAt: string;
   language: string;
 }
 
+/**
+ * CISE extraction representing an insight extracted from a source.
+ * Extractions are aggregated into category packs.
+ */
 export interface CISEExtraction {
   id: string;
   sourceId: string;
   extractionType: ExtractionType;
-  data: Record<string, unknown>;
-  modelUsed: string | null;
-  confidence: number | null;
+  /** Typed extraction data. Shape depends on extractionType. */
+  data: ExtractionData;
+  modelUsed?: string;
+  confidence?: number;
   createdAt: string;
 }
 
@@ -178,7 +299,7 @@ export interface CISEPack {
   packData: CISEPackData;
   sourcesCount: number;
   builtAt: string;
-  expiresAt: string | null;
+  expiresAt?: string;
 }
 
 export interface CISEPackData {
@@ -256,14 +377,18 @@ export interface DemographicRBIConfidence {
 
 export type AccuracyTier = 'experimental' | 'validated' | 'calibrated';
 
+/**
+ * Persona configuration for jury simulation.
+ * Personas are generated based on demographic data and category insights.
+ */
 export interface PersonaConfig {
   id: string;
   category: string;
   geo: string;
   personaJson: PersonaDefinition;
-  demographicSource: string | null;
+  demographicSource?: string;
   accuracyTier: AccuracyTier;
-  calibrationScore: number | null;
+  calibrationScore?: number;
 }
 
 export interface PersonaDefinition {
@@ -297,7 +422,7 @@ export interface ShadowConnection {
   adAccountId: string;
   accessToken: string;
   connectedAt: string;
-  lastSyncAt: string | null;
+  lastSyncAt?: string;
 }
 
 export interface ShadowReport {
@@ -311,6 +436,10 @@ export interface ShadowReport {
   recommendations: string[];
 }
 
+/**
+ * Shadow campaign data from Meta Ads integration.
+ * Used for performance correlation and calibration.
+ */
 export interface ShadowCampaign {
   id: string;
   name: string;

@@ -28,28 +28,41 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
     dataProcessing: false,
   });
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   useEffect(() => {
     // Check if consent was already given
-    const storedConsent = localStorage.getItem(CONSENT_STORAGE_KEY);
-    if (!storedConsent) {
-      setIsVisible(true);
-    } else {
-      try {
-        const parsed = JSON.parse(storedConsent);
-        setPreferences(parsed);
-      } catch {
+    try {
+      const storedConsent = localStorage.getItem(CONSENT_STORAGE_KEY);
+      if (!storedConsent) {
         setIsVisible(true);
+      } else {
+        try {
+          const parsed = JSON.parse(storedConsent);
+          setPreferences(parsed);
+        } catch {
+          setIsVisible(true);
+        }
       }
+    } catch {
+      // localStorage not available (private browsing, quota exceeded, etc.)
+      setIsVisible(true);
     }
   }, []);
 
   const saveConsent = async (newPreferences: ConsentPreferences) => {
-    // Save to localStorage
-    localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(newPreferences));
+    setSaveError(null);
 
-    // Send to API (fire and forget)
+    // Save to localStorage
     try {
-      await fetch(CONSENT_API_ENDPOINT, {
+      localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(newPreferences));
+    } catch {
+      // localStorage not available - continue with API sync
+    }
+
+    // Send to API
+    try {
+      const response = await fetch(CONSENT_API_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -58,8 +71,12 @@ export function ConsentBanner({ position = 'bottom', onConsentChange }: ConsentB
           userAgent: navigator.userAgent,
         }),
       });
+      if (!response.ok) {
+        throw new Error('Server returned an error');
+      }
     } catch {
-      // Silently fail - consent is still stored locally
+      // Show error to user but don't block - consent is still stored locally
+      setSaveError('Failed to sync preferences to server. Your choices are saved locally.');
       console.warn('Failed to sync consent to server');
     }
 

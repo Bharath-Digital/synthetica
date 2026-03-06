@@ -10,6 +10,16 @@ import {
 import type { TAFPCell, ThemeLift, Segment, PortfolioStats } from './components';
 
 // ============================================================================
+// CONSTANTS
+// ============================================================================
+
+const RECOMMENDATIONS = {
+  PRODUCE: 'produce',
+  REVISE: 'revise',
+  KILL: 'kill',
+} as const;
+
+// ============================================================================
 // MOCK DATA - Indian Health Supplements Category
 // ============================================================================
 
@@ -477,9 +487,9 @@ export default function StrategyPage() {
   const [selectedSessionId, setSelectedSessionId] = useState(MOCK_SESSIONS[0].id);
   const [selectedCell, setSelectedCell] = useState<TAFPCell | null>(null);
 
-  const produceCount = MOCK_TAFP_CELLS.filter((c) => c.recommendation === 'produce').length;
-  const reviseCount = MOCK_TAFP_CELLS.filter((c) => c.recommendation === 'revise').length;
-  const killCount = MOCK_TAFP_CELLS.filter((c) => c.recommendation === 'kill').length;
+  const produceCount = MOCK_TAFP_CELLS.filter((c) => c.recommendation === RECOMMENDATIONS.PRODUCE).length;
+  const reviseCount = MOCK_TAFP_CELLS.filter((c) => c.recommendation === RECOMMENDATIONS.REVISE).length;
+  const killCount = MOCK_TAFP_CELLS.filter((c) => c.recommendation === RECOMMENDATIONS.KILL).length;
 
   const handleCellClick = (cell: TAFPCell) => {
     setSelectedCell(cell);

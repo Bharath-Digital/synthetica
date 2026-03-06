@@ -35,9 +35,9 @@ const MOCK_ORG = {
 };
 
 const MOCK_API_KEYS = {
-  metaAdAccount: 'act_123456789012345',
-  youtubeApiKey: 'AIza***************************Yk2Q',
-  redditClientId: 'redd***************abc',
+  metaAdAccount: 'act_••••••••••••••••',
+  youtubeApiKey: 'sk-••••••••••••••••••••••••••••',
+  redditClientId: 'sk-••••••••••••••••',
 };
 
 const MOCK_LLM_CONFIG = {

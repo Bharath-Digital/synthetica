@@ -98,8 +98,8 @@ app.post('/', async (c) => {
       name: body.name.trim(),
       category: body.category,
       targetGeo: body.targetGeo || [],
-      metaAdAccountId: null,
-      cisePackId: null,
+      metaAdAccountId: undefined,
+      cisePackId: undefined,
       createdAt: new Date().toISOString(),
     };
 

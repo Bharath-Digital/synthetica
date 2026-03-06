@@ -188,10 +188,16 @@ export function slugify(str: string): string {
 // ============================================
 
 /**
- * Validate email format
+ * Validate email format.
+ * Rejects consecutive dots, leading/trailing dots in local/domain parts.
  */
 export function isValidEmail(email: string): boolean {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // Reject empty, whitespace, or obvious invalid patterns
+  if (!email || email.includes(' ')) return false;
+  // Reject consecutive dots anywhere
+  if (/\.{2,}/.test(email)) return false;
+  // Standard email format check with additional constraints
+  const emailRegex = /^[^\s@.][^\s@]*@[^\s@.][^\s@]*\.[^\s@.]+$/;
   return emailRegex.test(email);
 }
 

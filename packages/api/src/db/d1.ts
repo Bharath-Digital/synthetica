@@ -29,7 +29,7 @@ export async function getOrganizationById(
     name: result.name,
     plan: result.plan as Organization['plan'],
     sessionCredits: result.session_credits,
-    metaApiToken: result.meta_api_token,
+    metaApiToken: result.meta_api_token ?? undefined,
     createdAt: result.created_at,
     updatedAt: result.updated_at,
   };
@@ -97,8 +97,8 @@ export async function getBrandsByOrgId(
     name: row.name,
     category: row.category,
     targetGeo: JSON.parse(row.target_geo || '[]') as string[],
-    metaAdAccountId: row.meta_ad_account_id,
-    cisePackId: row.cise_pack_id,
+    metaAdAccountId: row.meta_ad_account_id ?? undefined,
+    cisePackId: row.cise_pack_id ?? undefined,
     createdAt: row.created_at,
   }));
 }
@@ -129,8 +129,8 @@ export async function getBrandById(
     name: result.name,
     category: result.category,
     targetGeo: JSON.parse(result.target_geo || '[]') as string[],
-    metaAdAccountId: result.meta_ad_account_id,
-    cisePackId: result.cise_pack_id,
+    metaAdAccountId: result.meta_ad_account_id ?? undefined,
+    cisePackId: result.cise_pack_id ?? undefined,
     createdAt: result.created_at,
   };
 }
@@ -209,14 +209,14 @@ export async function getStrategySessionsByBrandId(
     brandId: row.brand_id,
     type: row.type as StrategySession['type'],
     status: row.status as StrategySession['status'],
-    theme: row.theme,
+    theme: row.theme ?? undefined,
     anglesCount: row.angles_count,
     formats: JSON.parse(row.formats || '[]') as string[],
     personasCount: row.personas_count,
     jurySize: row.jury_size,
     llmCostUsd: row.llm_cost_usd,
     createdAt: row.created_at,
-    completedAt: row.completed_at,
+    completedAt: row.completed_at ?? undefined,
   }));
 }
 
@@ -249,14 +249,14 @@ export async function getStrategySessionById(
     brandId: result.brand_id,
     type: result.type as StrategySession['type'],
     status: result.status as StrategySession['status'],
-    theme: result.theme,
+    theme: result.theme ?? undefined,
     anglesCount: result.angles_count,
     formats: JSON.parse(result.formats || '[]') as string[],
     personasCount: result.personas_count,
     jurySize: result.jury_size,
     llmCostUsd: result.llm_cost_usd,
     createdAt: result.created_at,
-    completedAt: result.completed_at,
+    completedAt: result.completed_at ?? undefined,
   };
 }
 

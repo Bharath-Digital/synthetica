@@ -413,7 +413,7 @@ export async function extractAdReception(
   }
 
   const model = config.model ?? DEFAULT_MODELS[config.provider] ?? 'gpt-4o';
-  const prompt = buildAdReceptionPrompt(source.rawText, source.platform);
+  const prompt = buildAdReceptionPrompt(source.rawText ?? null, source.platform ?? null);
 
   const result = await callLLM(prompt, config);
 

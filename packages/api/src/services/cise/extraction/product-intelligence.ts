@@ -87,6 +87,108 @@ const DEFAULT_MODELS: Record<LLMProvider, string> = {
   google: 'gemini-1.5-pro',
 };
 
+/** Maximum batch size for concurrent extraction requests */
+const MAX_BATCH_SIZE = 10;
+
+/**
+ * Validates and sanitizes ProductIntelligenceRaw from LLM response.
+ * Throws if required structure is missing.
+ */
+function validateProductIntelligenceRaw(data: unknown): ProductIntelligenceRaw {
+  if (typeof data !== 'object' || data === null) {
+    throw new Error('Response must be an object');
+  }
+
+  const obj = data as Record<string, unknown>;
+
+  const validateArray = <T>(
+    arr: unknown,
+    name: string,
+    itemValidator: (item: unknown) => T
+  ): T[] => {
+    if (!Array.isArray(arr)) {
+      return [];
+    }
+    return arr.filter((item): item is T => {
+      try {
+        itemValidator(item);
+        return true;
+      } catch {
+        return false;
+      }
+    }).map(itemValidator);
+  };
+
+  const validatePainPoint = (item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Invalid item');
+    const i = item as Record<string, unknown>;
+    return {
+      text: String(i.text ?? ''),
+      severity: typeof i.severity === 'number' ? Math.max(0, Math.min(1, i.severity)) : 0.5,
+      verbatimQuotes: Array.isArray(i.verbatimQuotes) ? i.verbatimQuotes.filter((q): q is string => typeof q === 'string') : [],
+    };
+  };
+
+  const validateDesire = (item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Invalid item');
+    const i = item as Record<string, unknown>;
+    return {
+      text: String(i.text ?? ''),
+      intensity: typeof i.intensity === 'number' ? Math.max(0, Math.min(1, i.intensity)) : 0.5,
+      verbatimQuotes: Array.isArray(i.verbatimQuotes) ? i.verbatimQuotes.filter((q): q is string => typeof q === 'string') : [],
+    };
+  };
+
+  const validateObjection = (item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Invalid item');
+    const i = item as Record<string, unknown>;
+    return {
+      text: String(i.text ?? ''),
+      weight: typeof i.weight === 'number' ? Math.max(0, Math.min(1, i.weight)) : 0.5,
+      verbatimQuotes: Array.isArray(i.verbatimQuotes) ? i.verbatimQuotes.filter((q): q is string => typeof q === 'string') : [],
+    };
+  };
+
+  const validateTrigger = (item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Invalid item');
+    const i = item as Record<string, unknown>;
+    return {
+      text: String(i.text ?? ''),
+      effectiveness: typeof i.effectiveness === 'number' ? Math.max(0, Math.min(1, i.effectiveness)) : 0.5,
+      verbatimQuotes: Array.isArray(i.verbatimQuotes) ? i.verbatimQuotes.filter((q): q is string => typeof q === 'string') : [],
+    };
+  };
+
+  const validateLanguagePattern = (item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Invalid item');
+    const i = item as Record<string, unknown>;
+    return {
+      pattern: String(i.pattern ?? ''),
+      examples: Array.isArray(i.examples) ? i.examples.filter((e): e is string => typeof e === 'string') : [],
+      context: String(i.context ?? ''),
+    };
+  };
+
+  const validateCompetitor = (item: unknown) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Invalid item');
+    const i = item as Record<string, unknown>;
+    return {
+      name: String(i.name ?? ''),
+      sentiment: typeof i.sentiment === 'number' ? Math.max(-1, Math.min(1, i.sentiment)) : 0,
+      context: String(i.context ?? ''),
+    };
+  };
+
+  return {
+    painPoints: validateArray(obj.painPoints, 'painPoints', validatePainPoint),
+    desires: validateArray(obj.desires, 'desires', validateDesire),
+    objections: validateArray(obj.objections, 'objections', validateObjection),
+    purchaseTriggers: validateArray(obj.purchaseTriggers, 'purchaseTriggers', validateTrigger),
+    languagePatterns: validateArray(obj.languagePatterns, 'languagePatterns', validateLanguagePattern),
+    competitorMentions: validateArray(obj.competitorMentions, 'competitorMentions', validateCompetitor),
+  };
+}
+
 /**
  * Builds the extraction prompt for product intelligence
  */
@@ -180,8 +282,7 @@ async function callOpenAI(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`OpenAI API error: ${response.status} - ${error}`);
+    throw new Error(`OpenAI API error: ${response.status}`);
   }
 
   const data = (await response.json()) as {
@@ -222,8 +323,7 @@ async function callAnthropic(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Anthropic API error: ${response.status} - ${error}`);
+    throw new Error(`Anthropic API error: ${response.status}`);
   }
 
   const data = (await response.json()) as {
@@ -249,12 +349,13 @@ async function callGoogle(
   apiKey: string,
   model: string
 ): Promise<{ content: string; usage: { input: number; output: number } }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
     },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
@@ -266,8 +367,7 @@ async function callGoogle(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Google API error: ${response.status} - ${error}`);
+    throw new Error(`Google API error: ${response.status}`);
   }
 
   const data = (await response.json()) as {
@@ -448,20 +548,15 @@ export async function extractProductIntelligence(
       throw new Error(`Unsupported LLM provider: ${config.provider}`);
   }
 
-  // Parse LLM response
+  // Parse and validate LLM response
   let raw: ProductIntelligenceRaw;
   try {
-    raw = JSON.parse(result.content) as ProductIntelligenceRaw;
-  } catch {
-    console.error('Failed to parse LLM response:', result.content);
-    raw = {
-      painPoints: [],
-      desires: [],
-      objections: [],
-      purchaseTriggers: [],
-      languagePatterns: [],
-      competitorMentions: [],
-    };
+    const parsed = JSON.parse(result.content);
+    raw = validateProductIntelligenceRaw(parsed);
+  } catch (error) {
+    // Log only error type, not full response content which may contain sensitive data
+    console.error('Failed to parse LLM response:', error instanceof Error ? error.message : 'Invalid JSON');
+    throw new Error('LLM returned invalid JSON structure');
   }
 
   // Convert to CISEExtraction records
@@ -492,6 +587,11 @@ export async function extractProductIntelligenceBatch(
   results: ExtractionResult[];
   totalTokenUsage: TokenUsage;
 }> {
+  // Enforce max batch size to prevent API quota exhaustion
+  if (sources.length > MAX_BATCH_SIZE) {
+    throw new Error(`Batch size ${sources.length} exceeds maximum of ${MAX_BATCH_SIZE}. Process in smaller batches.`);
+  }
+
   const { concurrency = 5, onProgress } = options;
   const results: ExtractionResult[] = [];
   let completed = 0;

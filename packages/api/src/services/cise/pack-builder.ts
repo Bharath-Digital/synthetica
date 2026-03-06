@@ -152,16 +152,72 @@ export function mergeSimilarInsights<T extends { text: string }>(
   return merged;
 }
 
+/**
+ * Validates and extracts typed data from CISEExtraction.
+ * Returns null if validation fails.
+ */
+function validateExtractedData(data: Record<string, unknown>, type: ExtractionType): ExtractedData | null {
+  if (typeof data !== 'object' || data === null) return null;
+
+  const hasText = typeof data.text === 'string';
+  const hasPattern = typeof data.pattern === 'string';
+  const hasName = typeof data.name === 'string';
+
+  switch (type) {
+    case 'pain_point':
+    case 'desire':
+    case 'trigger':
+      if (!hasText) return null;
+      return {
+        text: String(data.text),
+        sentiment: typeof data.sentiment === 'number' ? data.sentiment : 0,
+        sourceId: typeof data.sourceId === 'string' ? data.sourceId : '',
+        confidence: typeof data.confidence === 'number' ? data.confidence : 0.5,
+      } as ExtractedPainPoint;
+    case 'objection':
+      if (!hasText) return null;
+      return {
+        text: String(data.text),
+        sentiment: typeof data.sentiment === 'number' ? data.sentiment : 0,
+        severity: data.severity === 'high' || data.severity === 'medium' || data.severity === 'low' ? data.severity : 'medium',
+        sourceId: typeof data.sourceId === 'string' ? data.sourceId : '',
+        confidence: typeof data.confidence === 'number' ? data.confidence : 0.5,
+      } as ExtractedObjection;
+    case 'language_pattern':
+      if (!hasPattern) return null;
+      return {
+        pattern: String(data.pattern),
+        example: typeof data.example === 'string' ? data.example : '',
+        context: typeof data.context === 'string' ? data.context : '',
+        sourceId: typeof data.sourceId === 'string' ? data.sourceId : '',
+        confidence: typeof data.confidence === 'number' ? data.confidence : 0.5,
+      } as ExtractedLanguagePattern;
+    case 'competitor_mention':
+      if (!hasName) return null;
+      return {
+        name: String(data.name),
+        sentiment: typeof data.sentiment === 'number' ? data.sentiment : 0,
+        strength: typeof data.strength === 'string' ? data.strength : undefined,
+        weakness: typeof data.weakness === 'string' ? data.weakness : undefined,
+        sourceId: typeof data.sourceId === 'string' ? data.sourceId : '',
+        confidence: typeof data.confidence === 'number' ? data.confidence : 0.5,
+      } as ExtractedCompetitor;
+    default:
+      return null;
+  }
+}
+
 function extractDataByType(
   extractions: CISEExtraction[],
   type: ExtractionType
 ): Array<CISEExtraction & { typedData: ExtractedData }> {
   return extractions
     .filter(e => e.extractionType === type)
-    .map(e => ({
-      ...e,
-      typedData: e.data as unknown as ExtractedData,
-    }));
+    .map(e => {
+      const typedData = validateExtractedData(e.data as Record<string, unknown>, type);
+      return typedData ? { ...e, typedData } : null;
+    })
+    .filter((e): e is CISEExtraction & { typedData: ExtractedData } => e !== null);
 }
 
 function buildPainPoints(extractions: CISEExtraction[]): CISEInsight[] {

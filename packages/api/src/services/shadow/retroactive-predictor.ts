@@ -203,7 +203,7 @@ export class RetroactivePredictor {
       juryVerdicts,
       consensusReason,
       dissent,
-      briefCard: null,
+      briefCard: undefined,
       actualCTR: campaign.rawMetrics.ctr,
       actualConversionRate: campaign.rawMetrics.conversionRate,
       actualROAS: campaign.rawMetrics.roas,
@@ -637,14 +637,15 @@ export class RetroactivePredictor {
   }
 
   /**
-   * Infer funnel stage from campaign characteristics
+   * Infer prediction stage from campaign characteristics
+   * Maps to PredictionStage: 'concept' | 'execution' | 'composite'
    */
   private inferStage(
     campaign: IngestedCampaign
-  ): 'awareness' | 'consideration' | 'conversion' {
+  ): 'concept' | 'execution' | 'composite' {
     const adText = campaign.adText.toLowerCase();
 
-    // Conversion signals
+    // Composite stage - direct response/conversion focused ads
     if (
       adText.includes('buy now') ||
       adText.includes('shop now') ||
@@ -652,21 +653,21 @@ export class RetroactivePredictor {
       adText.includes('% off') ||
       adText.includes('discount')
     ) {
-      return 'conversion';
+      return 'composite';
     }
 
-    // Consideration signals
+    // Execution stage - mid-funnel consideration ads
     if (
       adText.includes('learn more') ||
       adText.includes('compare') ||
       adText.includes('features') ||
       adText.includes('why choose')
     ) {
-      return 'consideration';
+      return 'execution';
     }
 
-    // Default to awareness
-    return 'awareness';
+    // Default to concept stage - awareness/top-funnel
+    return 'concept';
   }
 
   /**

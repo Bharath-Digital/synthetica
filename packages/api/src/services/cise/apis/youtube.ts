@@ -256,7 +256,11 @@ async function getVideoDetails(
 }
 
 /**
- * Gets comment threads for a video
+ * Gets comment threads for a video.
+ *
+ * NOTE: YouTube Data API v3 does not support batch comment fetching across
+ * multiple videos in a single request. Each video requires a separate API call.
+ * Consider caching results or implementing a job queue for high-volume use cases.
  */
 async function getVideoComments(
   videoId: string,

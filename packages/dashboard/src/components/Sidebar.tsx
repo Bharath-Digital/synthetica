@@ -150,8 +150,14 @@ export function Sidebar() {
   const pathname = usePathname();
 
   const handleSignOut = async () => {
-    await signOut();
-    window.location.href = '/';
+    try {
+      await signOut();
+      window.location.href = '/';
+    } catch (error) {
+      console.error('Sign out failed:', error);
+      // Still redirect on error - user wants to leave
+      window.location.href = '/';
+    }
   };
 
   return (

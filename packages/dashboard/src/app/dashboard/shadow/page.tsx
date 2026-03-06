@@ -241,7 +241,15 @@ function CampaignImport() {
   );
 }
 
+const PREDICTIONS_PER_PAGE = 10;
+
 function ShadowPredictionsTable({ predictions }: { predictions: ShadowPrediction[] }) {
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const totalPages = Math.ceil(predictions.length / PREDICTIONS_PER_PAGE);
+  const startIndex = (currentPage - 1) * PREDICTIONS_PER_PAGE;
+  const paginatedPredictions = predictions.slice(startIndex, startIndex + PREDICTIONS_PER_PAGE);
+
   return (
     <div className="bg-[#141428] rounded-xl border border-zinc-700 p-6">
       <div className="flex items-center justify-between mb-4">
@@ -271,7 +279,7 @@ function ShadowPredictionsTable({ predictions }: { predictions: ShadowPrediction
             </tr>
           </thead>
           <tbody>
-            {predictions.map((pred) => (
+            {paginatedPredictions.map((pred) => (
               <tr key={pred.id} className="border-b border-zinc-800 hover:bg-zinc-800/50">
                 <td className="py-3">
                   <div className="font-medium text-white">{pred.campaignName}</div>
@@ -318,6 +326,34 @@ function ShadowPredictionsTable({ predictions }: { predictions: ShadowPrediction
           </tbody>
         </table>
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between mt-4 pt-4 border-t border-zinc-700">
+          <span className="text-xs text-zinc-500">
+            Showing {startIndex + 1}-{Math.min(startIndex + PREDICTIONS_PER_PAGE, predictions.length)} of {predictions.length}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="px-3 py-1 text-xs bg-zinc-800 text-zinc-300 rounded hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <span className="text-xs text-zinc-400">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              className="px-3 py-1 text-xs bg-zinc-800 text-zinc-300 rounded hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
