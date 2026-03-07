@@ -1,3 +1,4 @@
+import type { D1Database } from '@cloudflare/workers-types';
 import type {
   CISEExtraction,
   CISEPack,
@@ -6,7 +7,31 @@ import type {
   LanguagePattern,
   CompetitorMention,
   ExtractionType,
+  CISESource,
 } from '@synthetica/shared';
+import {
+  getCISEPackById,
+  getCISESourcesByPackId,
+  getCISEExtractionsByPackId,
+  insertCISESources,
+  insertCISEExtractions,
+  updateCISEPack,
+} from '../../db/d1.js';
+import {
+  scrapeReddit,
+  getSearchTermsForCategory,
+  getSubredditsForCategory,
+} from './apis/reddit.js';
+import {
+  scrapeYouTube,
+  getYouTubeSearchTerms,
+} from './apis/youtube.js';
+import {
+  searchAds,
+  type MetaAdRecord,
+} from './apis/meta-adlib.js';
+import { scrapeQuoraMultiple } from './scrapers/quora.js';
+import { createPipelineFromEnv } from './extraction/index.js';
 
 interface ExtractedPainPoint {
   text: string;
@@ -455,6 +480,449 @@ export function buildPack(
   };
 
   return pack;
+}
+
+export type CISEScrapeSource = 'reddit' | 'youtube' | 'meta' | 'quora';
+
+export interface CISEPackBuilderEnv {
+  OPENAI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  GOOGLE_API_KEY?: string;
+  LLM_PROVIDER?: string;
+  YOUTUBE_API_KEY?: string;
+  META_ACCESS_TOKEN?: string;
+  META_AD_LIBRARY_TOKEN?: string;
+  SYNTHETICA_ASSETS?: any;
+}
+
+export interface CISEPackBuildRequest {
+  packId: string;
+  brandName: string;
+  category: string;
+  geo: string;
+  sourceTypes?: CISEScrapeSource[];
+}
+
+export interface CISEPackBuildProgress {
+  stage: 'scraping' | 'extracting' | 'packing';
+  totalRequestedSources: number;
+  completedScrapers: number;
+  extractedSources: number;
+  latestSource?: CISEScrapeSource;
+}
+
+export interface CISEPackBuildResult {
+  pack: CISEPack;
+  sources: CISESource[];
+  extractions: CISEExtraction[];
+  sourceCounts: Record<string, number>;
+}
+
+const DEFAULT_CISE_SCRAPE_SOURCES: CISEScrapeSource[] = [
+  'reddit',
+  'youtube',
+  'meta',
+  'quora',
+];
+
+function getDefaultPackData(): CISEPackData {
+  return {
+    painPoints: [],
+    desires: [],
+    objections: [],
+    triggers: [],
+    languagePatterns: [],
+    competitors: [],
+  };
+}
+
+export function normalizeCISEScrapeSources(
+  sourceTypes?: readonly string[]
+): CISEScrapeSource[] {
+  if (!sourceTypes || sourceTypes.length === 0) {
+    return [...DEFAULT_CISE_SCRAPE_SOURCES];
+  }
+
+  const normalized: CISEScrapeSource[] = [];
+
+  for (const sourceType of sourceTypes) {
+    const value = sourceType.toLowerCase().trim();
+    let resolved: CISEScrapeSource | null = null;
+
+    switch (value) {
+      case 'reddit':
+        resolved = 'reddit';
+        break;
+      case 'youtube':
+        resolved = 'youtube';
+        break;
+      case 'meta':
+      case 'meta-adlib':
+      case 'meta_adlib':
+      case 'facebook':
+      case 'instagram':
+        resolved = 'meta';
+        break;
+      case 'quora':
+        resolved = 'quora';
+        break;
+      default:
+        resolved = null;
+    }
+
+    if (resolved && !normalized.includes(resolved)) {
+      normalized.push(resolved);
+    }
+  }
+
+  return normalized.length > 0
+    ? normalized
+    : [...DEFAULT_CISE_SCRAPE_SOURCES];
+}
+
+function buildSourceFingerprint(source: Pick<CISESource, 'platform' | 'url' | 'rawText'>): string {
+  const platform = source.platform?.toLowerCase().trim() ?? '';
+  const url = source.url?.trim() ?? '';
+  const rawText = source.rawText?.trim().slice(0, 500) ?? '';
+  return `${platform}|${url}|${rawText}`;
+}
+
+function deriveSourceType(source: Pick<CISESource, 'platform' | 'sourceType'>): CISEScrapeSource | null {
+  const platform = source.platform?.toLowerCase() ?? '';
+
+  if (platform.includes('reddit')) return 'reddit';
+  if (platform.includes('youtube')) return 'youtube';
+  if (platform.includes('meta') || platform.includes('facebook') || platform.includes('instagram')) {
+    return 'meta';
+  }
+  if (platform.includes('quora')) return 'quora';
+
+  if (source.sourceType === 'forum') {
+    if (platform.includes('quora')) return 'quora';
+    if (platform.includes('reddit')) return 'reddit';
+  }
+
+  if (source.sourceType === 'social' && platform.includes('youtube')) {
+    return 'youtube';
+  }
+
+  return null;
+}
+
+function buildSourceCounts(
+  sources: CISESource[],
+  requestedSources: readonly CISEScrapeSource[]
+): Record<string, number> {
+  const counts = Object.fromEntries(
+    requestedSources.map((sourceType) => [sourceType, 0])
+  ) as Record<string, number>;
+
+  for (const source of sources) {
+    const sourceType = deriveSourceType(source);
+    if (!sourceType) {
+      continue;
+    }
+
+    counts[sourceType] = (counts[sourceType] ?? 0) + 1;
+  }
+
+  return counts;
+}
+
+function getGeoCountryCode(geo: string): string {
+  const normalized = geo.trim().toUpperCase();
+
+  if (normalized.length === 2) {
+    return normalized;
+  }
+
+  if (normalized === 'INDIA' || normalized === 'IN') {
+    return 'IN';
+  }
+
+  return 'IN';
+}
+
+function uniqueValues(values: readonly string[]): string[] {
+  const normalized = new Set<string>();
+
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      normalized.add(trimmed);
+    }
+  }
+
+  return [...normalized];
+}
+
+function mapMetaAdToSource(category: string, ad: MetaAdRecord): Omit<CISESource, 'id'> {
+  return {
+    category,
+    sourceType: 'social',
+    platform: 'meta-adlib',
+    rawText: [
+      `[AD] ${ad.pageName}`,
+      `Ad ID: ${ad.adId}`,
+      `Media: ${ad.mediaType} | Active: ${ad.isActive}`,
+      `Started: ${ad.startDate}`,
+      `Est. Spend: ${ad.estimatedSpend.lowerBound}-${ad.estimatedSpend.upperBound} ${ad.estimatedSpend.currency}`,
+      `Platforms: ${ad.platforms.join(', ')}`,
+      '',
+      '=== AD COPY ===',
+      ad.adText,
+      ad.landingUrl ? `\nLanding: ${ad.landingUrl}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    url: ad.adLibraryUrl || undefined,
+    scrapedAt: new Date().toISOString(),
+    language: 'en',
+  };
+}
+
+export class CISEPackBuilderService {
+  private readonly db: D1Database;
+  private readonly env: CISEPackBuilderEnv;
+
+  constructor(db: D1Database, env: CISEPackBuilderEnv) {
+    this.db = db;
+    this.env = env;
+  }
+
+  async build(
+    request: CISEPackBuildRequest,
+    options: {
+      onProgress?: (progress: CISEPackBuildProgress) => void | Promise<void>;
+    } = {}
+  ): Promise<CISEPackBuildResult> {
+    const packRecord = await getCISEPackById(this.db, request.packId);
+    if (!packRecord) {
+      throw new Error(`CISE pack ${request.packId} was not found`);
+    }
+
+    const sourceTypes = normalizeCISEScrapeSources(request.sourceTypes);
+    const progress = options.onProgress ?? (() => {});
+    const existingSources = await getCISESourcesByPackId(this.db, request.packId);
+    const existingSourceKeys = new Set(existingSources.map(buildSourceFingerprint));
+
+    await updateCISEPack(this.db, request.packId, {
+      status: 'running',
+      requestedSources: sourceTypes,
+      error: null,
+      completedAt: null,
+    });
+
+    const insertedSources: CISESource[] = [];
+    const scrapeErrors: string[] = [];
+    let completedScrapers = 0;
+
+    for (const sourceType of sourceTypes) {
+      try {
+        const scrapedSources = await this.scrapeOneSource(request, sourceType);
+        const dedupedSources = scrapedSources.filter((source) => {
+          const fingerprint = buildSourceFingerprint(source);
+          if (existingSourceKeys.has(fingerprint)) {
+            return false;
+          }
+
+          existingSourceKeys.add(fingerprint);
+          return true;
+        });
+
+        if (dedupedSources.length > 0) {
+          const savedSources = await insertCISESources(this.db, request.packId, dedupedSources);
+          insertedSources.push(...savedSources);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown scraper error';
+        console.error(`CISE scraper "${sourceType}" failed for pack ${request.packId}:`, error);
+        scrapeErrors.push(`${sourceType}: ${message}`);
+      }
+
+      completedScrapers += 1;
+      await progress({
+        stage: 'scraping',
+        totalRequestedSources: sourceTypes.length,
+        completedScrapers,
+        extractedSources: 0,
+        latestSource: sourceType,
+      });
+    }
+
+    const sources = await getCISESourcesByPackId(this.db, request.packId);
+    if (sources.length === 0) {
+      if (scrapeErrors.length > 0) {
+        throw new Error(scrapeErrors.join('; '));
+      }
+
+      throw new Error('No CISE sources were collected for this pack');
+    }
+
+    let extractedSources = 0;
+
+    if (insertedSources.length > 0) {
+      const pipeline = this.createExtractionPipeline();
+      const pipelineResult = await pipeline.process(insertedSources);
+      extractedSources = insertedSources.length;
+
+      if (pipelineResult.extractions.length > 0) {
+        await insertCISEExtractions(this.db, request.packId, pipelineResult.extractions);
+      }
+    }
+
+    await progress({
+      stage: 'extracting',
+      totalRequestedSources: sourceTypes.length,
+      completedScrapers,
+      extractedSources,
+    });
+
+    const extractions = await getCISEExtractionsByPackId(this.db, request.packId);
+    const aggregatedPack = buildPack(request.category, request.geo, extractions);
+    const sourceCounts = buildSourceCounts(sources, sourceTypes);
+    const now = new Date().toISOString();
+    const pack: CISEPack = {
+      ...aggregatedPack,
+      id: request.packId,
+      category: request.category,
+      geo: request.geo,
+      sourcesCount: sources.length,
+      packData: aggregatedPack.packData ?? getDefaultPackData(),
+    };
+
+    await updateCISEPack(this.db, request.packId, {
+      status: 'completed',
+      sourceCounts,
+      sourcesCount: sources.length,
+      packData: pack.packData,
+      builtAt: pack.builtAt,
+      expiresAt: pack.expiresAt ?? null,
+      completedAt: now,
+      error: null,
+    });
+
+    await progress({
+      stage: 'packing',
+      totalRequestedSources: sourceTypes.length,
+      completedScrapers,
+      extractedSources,
+    });
+
+    return {
+      pack,
+      sources,
+      extractions,
+      sourceCounts,
+    };
+  }
+
+  private createExtractionPipeline() {
+    const provider = this.env.LLM_PROVIDER
+      ?? (this.env.OPENAI_API_KEY
+        ? 'openai'
+        : this.env.ANTHROPIC_API_KEY
+          ? 'anthropic'
+          : this.env.GOOGLE_API_KEY
+            ? 'google'
+            : undefined);
+
+    if (!provider) {
+      throw new Error('CISE extraction requires an OPENAI_API_KEY, ANTHROPIC_API_KEY, or GOOGLE_API_KEY');
+    }
+
+    return createPipelineFromEnv({
+      LLM_PROVIDER: provider,
+      OPENAI_API_KEY: this.env.OPENAI_API_KEY,
+      ANTHROPIC_API_KEY: this.env.ANTHROPIC_API_KEY,
+      GOOGLE_API_KEY: this.env.GOOGLE_API_KEY,
+    });
+  }
+
+  private async scrapeOneSource(
+    request: CISEPackBuildRequest,
+    sourceType: CISEScrapeSource
+  ): Promise<Array<CISESource | Omit<CISESource, 'id'>>> {
+    switch (sourceType) {
+      case 'reddit': {
+        const redditResult = await scrapeReddit({
+          category: request.category,
+          limit: 25,
+          subreddits: getSubredditsForCategory(request.category),
+          searchTerms: uniqueValues([
+            request.brandName,
+            `${request.brandName} ${request.category}`,
+            ...getSearchTermsForCategory(request.category),
+          ]),
+          maxCommentsPerPost: 20,
+        });
+
+        return redditResult.sources;
+      }
+
+      case 'youtube': {
+        if (!this.env.YOUTUBE_API_KEY) {
+          throw new Error('YOUTUBE_API_KEY is required to scrape YouTube for CISE packs');
+        }
+
+        (globalThis as typeof globalThis & { YOUTUBE_API_KEY?: string }).YOUTUBE_API_KEY
+          = this.env.YOUTUBE_API_KEY;
+
+        const youtubeResult = await scrapeYouTube({
+          category: request.category,
+          maxVideos: 10,
+          maxCommentsPerVideo: 50,
+          regionCode: getGeoCountryCode(request.geo),
+          searchTerms: uniqueValues([
+            request.brandName,
+            `${request.brandName} ${request.category}`,
+            ...getYouTubeSearchTerms(request.category),
+          ]),
+        });
+
+        return youtubeResult.sources;
+      }
+
+      case 'meta': {
+        const accessToken = this.env.META_ACCESS_TOKEN ?? this.env.META_AD_LIBRARY_TOKEN;
+        if (!accessToken) {
+          throw new Error('META_ACCESS_TOKEN is required to scrape Meta Ad Library for CISE packs');
+        }
+
+        const metaResult = await searchAds(
+          {
+            category: request.category,
+            advertiserName: request.brandName,
+            keyword: `${request.brandName} ${request.category}`,
+            country: getGeoCountryCode(request.geo),
+            limit: 25,
+            activeOnly: true,
+          },
+          {
+            META_ACCESS_TOKEN: this.env.META_ACCESS_TOKEN,
+            META_AD_LIBRARY_TOKEN: this.env.META_AD_LIBRARY_TOKEN,
+            R2_BUCKET: this.env.SYNTHETICA_ASSETS,
+          }
+        );
+
+        return metaResult.ads.map((ad) => mapMetaAdToSource(request.category, ad));
+      }
+
+      case 'quora': {
+        const quoraResult = await scrapeQuoraMultiple(
+          uniqueValues([
+            request.brandName,
+            `${request.brandName} ${request.category}`,
+            `${request.category} reviews india`,
+            `${request.category} recommendations india`,
+          ]),
+          request.category
+        );
+
+        return quoraResult.sources;
+      }
+    }
+  }
 }
 
 export class FocusGroupPackBuilder {

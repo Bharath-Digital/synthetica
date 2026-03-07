@@ -86,6 +86,41 @@ export interface ShadowCampaignData {
   [key: string]: unknown;
 }
 
+export interface ShadowImportSummary {
+  total: number;
+  imported: number;
+  skipped: number;
+  errors: Array<{
+    row: number;
+    reason: string;
+  }>;
+}
+
+export interface CreativeGenerateInput {
+  briefId?: string;
+  brandVoice?: string | Record<string, unknown>;
+  options?: Record<string, unknown>;
+}
+
+export interface CreativeAssetRecord {
+  id?: string;
+  label?: string;
+  score?: number;
+  headline?: string;
+  bodyCopy?: string;
+  cta?: string;
+  imagePrompt?: string | { prompt?: string; [key: string]: unknown };
+  videoScript?: string | Record<string, unknown>;
+  socialCaptions?: Record<string, string>;
+  copy?: {
+    headline?: string;
+    body?: string;
+    bodyCopy?: string;
+    cta?: string;
+  };
+  [key: string]: unknown;
+}
+
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Network request failed';
 }
@@ -251,6 +286,30 @@ export async function buildCISEPack(
   });
 }
 
+export async function getCISEPackById(
+  packId: string,
+  fallback?: { category: string; geo: string }
+): Promise<ApiResponse<CISEPack>> {
+  const endpoints = [`/api/v1/cise/packs/${encodeURIComponent(packId)}`];
+
+  if (fallback) {
+    endpoints.push(
+      `/api/v1/cise/packs/${encodeURIComponent(fallback.category)}/${encodeURIComponent(fallback.geo)}`
+    );
+  }
+
+  return fetchApiFromEndpoints<CISEPack>(endpoints);
+}
+
+export async function getCISEPackByCategoryGeo(
+  category: string,
+  geo: string
+): Promise<ApiResponse<CISEPack>> {
+  return fetchApi<CISEPack>(
+    `/api/v1/cise/packs/${encodeURIComponent(category)}/${encodeURIComponent(geo)}`
+  );
+}
+
 export async function getCISEReport(packId: string) {
   return fetchApi<{
     packId: string;
@@ -315,6 +374,23 @@ export async function getShadowCampaigns(
   );
 }
 
+export async function importShadowCampaigns(
+  file: File,
+  brandId: string
+): Promise<ApiResponse<ShadowImportSummary>> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('brandId', brandId);
+
+  return fetchApiFromEndpoints<ShadowImportSummary>(
+    ['/api/v1/shadow/import', '/api/v1/shadow/import/csv'],
+    {
+      method: 'POST',
+      body: formData,
+    }
+  );
+}
+
 export async function getPopulationWeights(
   category: string,
   geo: string
@@ -329,6 +405,44 @@ export async function getPopulationWeights(
     `/api/v1/demographics/population-weights?${params.toString()}`,
     `/api/v1/demographics/weights/${encodeURIComponent(category)}/${encodeURIComponent(geo)}`,
   ]);
+}
+
+// ============================================
+// Creative API
+// ============================================
+
+export async function generateCreativeAssets(
+  input: CreativeGenerateInput
+): Promise<ApiResponse<{ message?: string; briefId?: string; [key: string]: unknown }>> {
+  return fetchApi<{ message?: string; briefId?: string; [key: string]: unknown }>(
+    '/api/v1/creative/generate',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }
+  );
+}
+
+export async function getCreativeAssets(): Promise<
+  ApiResponse<
+    | CreativeAssetRecord[]
+    | {
+        assets?: CreativeAssetRecord[];
+        variants?: CreativeAssetRecord[];
+        items?: CreativeAssetRecord[];
+        creativeSets?: CreativeAssetRecord[];
+      }
+  >
+> {
+  return fetchApi<
+    | CreativeAssetRecord[]
+    | {
+        assets?: CreativeAssetRecord[];
+        variants?: CreativeAssetRecord[];
+        items?: CreativeAssetRecord[];
+        creativeSets?: CreativeAssetRecord[];
+      }
+  >('/api/v1/creative/assets');
 }
 
 // ============================================

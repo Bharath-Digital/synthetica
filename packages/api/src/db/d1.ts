@@ -1,5 +1,169 @@
 import type { D1Database } from '@cloudflare/workers-types';
-import type { Organization, Brand, StrategySession } from '@synthetica/shared';
+import type {
+  Organization,
+  Brand,
+  StrategySession,
+  CISESource,
+  CISEExtraction,
+  CISEPackData,
+} from '@synthetica/shared';
+import { generateId } from '@synthetica/shared';
+
+export type CISEPackStatus = 'queued' | 'running' | 'completed' | 'failed';
+
+export interface CISEPackRecord {
+  id: string;
+  orgId: string;
+  brandId: string;
+  category: string;
+  geo: string;
+  status: CISEPackStatus;
+  requestedSources: string[];
+  sourceCounts: Record<string, number>;
+  sourcesCount: number;
+  packData: CISEPackData;
+  builtAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  error: string | null;
+}
+
+export interface UpdateCISEPackInput {
+  status?: CISEPackStatus;
+  requestedSources?: string[];
+  sourceCounts?: Record<string, number>;
+  sourcesCount?: number;
+  packData?: CISEPackData;
+  builtAt?: string | null;
+  expiresAt?: string | null;
+  completedAt?: string | null;
+  error?: string | null;
+}
+
+export interface ListCISESourcesFilter {
+  orgId: string;
+  category?: string;
+  platform?: string;
+  sourceType?: CISESource['sourceType'];
+  page?: number;
+  pageSize?: number;
+}
+
+type D1BindValue = string | number | null;
+
+function getEmptyCISEPackData(): CISEPackData {
+  return {
+    painPoints: [],
+    desires: [],
+    objections: [],
+    triggers: [],
+    languagePatterns: [],
+    competitors: [],
+  };
+}
+
+function parseJsonValue<T>(value: string | null | undefined, fallback: T): T {
+  if (!value) {
+    return fallback;
+  }
+
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+interface CISEPackRow {
+  id: string;
+  org_id: string;
+  brand_id: string;
+  category: string;
+  geo: string;
+  status: string;
+  requested_sources: string | null;
+  source_counts: string | null;
+  sources_count: number | null;
+  pack_data: string | null;
+  built_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  error: string | null;
+}
+
+function mapCISEPackRow(row: CISEPackRow): CISEPackRecord {
+  return {
+    id: row.id,
+    orgId: row.org_id,
+    brandId: row.brand_id,
+    category: row.category,
+    geo: row.geo,
+    status: row.status as CISEPackStatus,
+    requestedSources: parseJsonValue(row.requested_sources, [] as string[]),
+    sourceCounts: parseJsonValue(row.source_counts, {} as Record<string, number>),
+    sourcesCount: row.sources_count ?? 0,
+    packData: parseJsonValue(row.pack_data, getEmptyCISEPackData()),
+    builtAt: row.built_at,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+    error: row.error,
+  };
+}
+
+interface CISESourceRow {
+  id: string;
+  pack_id: string;
+  category: string;
+  source_type: string;
+  platform: string | null;
+  raw_text: string | null;
+  url: string | null;
+  scraped_at: string;
+  language: string;
+  created_at: string;
+}
+
+function mapCISESourceRow(row: CISESourceRow): CISESource {
+  return {
+    id: row.id,
+    category: row.category,
+    sourceType: row.source_type as CISESource['sourceType'],
+    platform: row.platform ?? undefined,
+    rawText: row.raw_text ?? undefined,
+    url: row.url ?? undefined,
+    scrapedAt: row.scraped_at,
+    language: row.language,
+  };
+}
+
+interface CISEExtractionRow {
+  id: string;
+  pack_id: string;
+  source_id: string;
+  extraction_type: string;
+  data: string;
+  model_used: string | null;
+  confidence: number | null;
+  created_at: string;
+}
+
+function mapCISEExtractionRow(row: CISEExtractionRow): CISEExtraction {
+  return {
+    id: row.id,
+    sourceId: row.source_id,
+    extractionType: row.extraction_type as CISEExtraction['extractionType'],
+    data: parseJsonValue(row.data, {} as Record<string, unknown>),
+    modelUsed: row.model_used ?? undefined,
+    confidence: row.confidence ?? undefined,
+    createdAt: row.created_at,
+  };
+}
 
 // ============================================
 // Organizations
@@ -174,6 +338,356 @@ export async function updateBrandMetaAccount(
     .prepare('UPDATE brands SET meta_ad_account_id = ? WHERE id = ?')
     .bind(metaAdAccountId, brandId)
     .run();
+}
+
+// ============================================
+// CISE Packs
+// ============================================
+
+export async function createCISEPack(
+  db: D1Database,
+  pack: CISEPackRecord
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO cise_packs (
+        id, org_id, brand_id, category, geo, status, requested_sources,
+        source_counts, sources_count, pack_data, built_at, expires_at,
+        created_at, updated_at, completed_at, error
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      pack.id,
+      pack.orgId,
+      pack.brandId,
+      pack.category,
+      pack.geo,
+      pack.status,
+      JSON.stringify(pack.requestedSources),
+      JSON.stringify(pack.sourceCounts),
+      pack.sourcesCount,
+      JSON.stringify(pack.packData),
+      pack.builtAt,
+      pack.expiresAt,
+      pack.createdAt,
+      pack.updatedAt,
+      pack.completedAt,
+      pack.error
+    )
+    .run();
+}
+
+export async function getCISEPackById(
+  db: D1Database,
+  id: string
+): Promise<CISEPackRecord | null> {
+  const result = await db
+    .prepare('SELECT * FROM cise_packs WHERE id = ?')
+    .bind(id)
+    .first<CISEPackRow>();
+
+  if (!result) {
+    return null;
+  }
+
+  return mapCISEPackRow(result);
+}
+
+export async function getLatestCISEPackByCategoryGeo(
+  db: D1Database,
+  orgId: string,
+  category: string,
+  geo: string
+): Promise<CISEPackRecord | null> {
+  const result = await db
+    .prepare(
+      `SELECT * FROM cise_packs
+       WHERE org_id = ? AND category = ? AND geo = ?
+       ORDER BY created_at DESC
+       LIMIT 1`
+    )
+    .bind(orgId, category, geo)
+    .first<CISEPackRow>();
+
+  if (!result) {
+    return null;
+  }
+
+  return mapCISEPackRow(result);
+}
+
+export async function updateCISEPack(
+  db: D1Database,
+  id: string,
+  updates: UpdateCISEPackInput
+): Promise<void> {
+  const setClauses: string[] = ['updated_at = ?'];
+  const values: D1BindValue[] = [new Date().toISOString()];
+
+  if (updates.status !== undefined) {
+    setClauses.push('status = ?');
+    values.push(updates.status);
+  }
+
+  if (updates.requestedSources !== undefined) {
+    setClauses.push('requested_sources = ?');
+    values.push(JSON.stringify(updates.requestedSources));
+  }
+
+  if (updates.sourceCounts !== undefined) {
+    setClauses.push('source_counts = ?');
+    values.push(JSON.stringify(updates.sourceCounts));
+  }
+
+  if (updates.sourcesCount !== undefined) {
+    setClauses.push('sources_count = ?');
+    values.push(updates.sourcesCount);
+  }
+
+  if (updates.packData !== undefined) {
+    setClauses.push('pack_data = ?');
+    values.push(JSON.stringify(updates.packData));
+  }
+
+  if (updates.builtAt !== undefined) {
+    setClauses.push('built_at = ?');
+    values.push(updates.builtAt);
+  }
+
+  if (updates.expiresAt !== undefined) {
+    setClauses.push('expires_at = ?');
+    values.push(updates.expiresAt);
+  }
+
+  if (updates.completedAt !== undefined) {
+    setClauses.push('completed_at = ?');
+    values.push(updates.completedAt);
+  }
+
+  if (updates.error !== undefined) {
+    setClauses.push('error = ?');
+    values.push(updates.error);
+  }
+
+  values.push(id);
+
+  await db
+    .prepare(`UPDATE cise_packs SET ${setClauses.join(', ')} WHERE id = ?`)
+    .bind(...values)
+    .run();
+}
+
+// ============================================
+// CISE Sources
+// ============================================
+
+export async function insertCISESources(
+  db: D1Database,
+  packId: string,
+  sources: Array<CISESource | Omit<CISESource, 'id'>>
+): Promise<CISESource[]> {
+  if (sources.length === 0) {
+    return [];
+  }
+
+  const records = sources.map((source) => ({
+    id: 'id' in source && source.id ? source.id : generateId(),
+    category: source.category,
+    sourceType: source.sourceType,
+    platform: source.platform ?? null,
+    rawText: source.rawText ?? null,
+    url: source.url ?? null,
+    scrapedAt: source.scrapedAt,
+    language: source.language,
+  }));
+
+  await db.batch(
+    records.map((source) =>
+      db
+        .prepare(
+          `INSERT INTO cise_sources (
+            id, pack_id, category, source_type, platform, raw_text, url, scraped_at, language, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          source.id,
+          packId,
+          source.category,
+          source.sourceType,
+          source.platform,
+          source.rawText,
+          source.url,
+          source.scrapedAt,
+          source.language,
+          new Date().toISOString()
+        )
+    )
+  );
+
+  return records.map((source) => ({
+    id: source.id,
+    category: source.category,
+    sourceType: source.sourceType,
+    platform: source.platform ?? undefined,
+    rawText: source.rawText ?? undefined,
+    url: source.url ?? undefined,
+    scrapedAt: source.scrapedAt,
+    language: source.language,
+  }));
+}
+
+export async function getCISESourcesByPackId(
+  db: D1Database,
+  packId: string
+): Promise<CISESource[]> {
+  const results = await db
+    .prepare('SELECT * FROM cise_sources WHERE pack_id = ? ORDER BY scraped_at DESC')
+    .bind(packId)
+    .all<CISESourceRow>();
+
+  return results.results.map(mapCISESourceRow);
+}
+
+export async function listCISESources(
+  db: D1Database,
+  filter: ListCISESourcesFilter
+): Promise<{ sources: CISESource[]; total: number }> {
+  const conditions: string[] = ['p.org_id = ?'];
+  const values: D1BindValue[] = [filter.orgId];
+
+  if (filter.category) {
+    conditions.push('s.category = ?');
+    values.push(filter.category);
+  }
+
+  if (filter.platform) {
+    conditions.push('s.platform = ?');
+    values.push(filter.platform);
+  }
+
+  if (filter.sourceType) {
+    conditions.push('s.source_type = ?');
+    values.push(filter.sourceType);
+  }
+
+  const whereClause = conditions.join(' AND ');
+  const page = Math.max(1, filter.page ?? 1);
+  const pageSize = Math.max(1, filter.pageSize ?? 20);
+  const offset = (page - 1) * pageSize;
+
+  const countResult = await db
+    .prepare(
+      `SELECT COUNT(*) as count
+       FROM cise_sources s
+       INNER JOIN cise_packs p ON p.id = s.pack_id
+       WHERE ${whereClause}`
+    )
+    .bind(...values)
+    .first<{ count: number }>();
+
+  const results = await db
+    .prepare(
+      `SELECT s.*
+       FROM cise_sources s
+       INNER JOIN cise_packs p ON p.id = s.pack_id
+       WHERE ${whereClause}
+       ORDER BY s.scraped_at DESC
+       LIMIT ? OFFSET ?`
+    )
+    .bind(...values, pageSize, offset)
+    .all<CISESourceRow>();
+
+  return {
+    sources: results.results.map(mapCISESourceRow),
+    total: countResult?.count ?? 0,
+  };
+}
+
+// ============================================
+// CISE Extractions
+// ============================================
+
+export async function insertCISEExtractions(
+  db: D1Database,
+  packId: string,
+  extractions: Array<CISEExtraction | Omit<CISEExtraction, 'id'>>
+): Promise<CISEExtraction[]> {
+  if (extractions.length === 0) {
+    return [];
+  }
+
+  const records = extractions.map((extraction) => ({
+    id: 'id' in extraction && extraction.id ? extraction.id : generateId(),
+    sourceId: extraction.sourceId,
+    extractionType: extraction.extractionType,
+    data: extraction.data,
+    modelUsed: extraction.modelUsed ?? null,
+    confidence: extraction.confidence ?? null,
+    createdAt: extraction.createdAt,
+  }));
+
+  await db.batch(
+    records.map((extraction) =>
+      db
+        .prepare(
+          `INSERT INTO cise_extractions (
+            id, pack_id, source_id, extraction_type, data, model_used, confidence, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          extraction.id,
+          packId,
+          extraction.sourceId,
+          extraction.extractionType,
+          JSON.stringify(extraction.data),
+          extraction.modelUsed,
+          extraction.confidence,
+          extraction.createdAt
+        )
+    )
+  );
+
+  return records.map((extraction) => ({
+    id: extraction.id,
+    sourceId: extraction.sourceId,
+    extractionType: extraction.extractionType,
+    data: extraction.data,
+    modelUsed: extraction.modelUsed ?? undefined,
+    confidence: extraction.confidence ?? undefined,
+    createdAt: extraction.createdAt,
+  }));
+}
+
+export async function getCISEExtractionsBySourceId(
+  db: D1Database,
+  sourceId: string
+): Promise<CISEExtraction[]> {
+  const results = await db
+    .prepare(
+      `SELECT * FROM cise_extractions
+       WHERE source_id = ?
+       ORDER BY created_at DESC`
+    )
+    .bind(sourceId)
+    .all<CISEExtractionRow>();
+
+  return results.results.map(mapCISEExtractionRow);
+}
+
+export async function getCISEExtractionsByPackId(
+  db: D1Database,
+  packId: string
+): Promise<CISEExtraction[]> {
+  const results = await db
+    .prepare(
+      `SELECT * FROM cise_extractions
+       WHERE pack_id = ?
+       ORDER BY created_at DESC`
+    )
+    .bind(packId)
+    .all<CISEExtractionRow>();
+
+  return results.results.map(mapCISEExtractionRow);
 }
 
 // ============================================

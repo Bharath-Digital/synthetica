@@ -137,6 +137,7 @@ export interface MetaAdLibScraperResult {
 /** Environment with optional Meta token and R2 bucket */
 export interface MetaAdLibEnv {
   META_AD_LIBRARY_TOKEN?: string;
+  META_ACCESS_TOKEN?: string;
   R2_BUCKET?: R2Bucket;
 }
 

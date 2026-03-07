@@ -1,6 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  connectShadowAccount,
+  getShadowCampaigns,
+  importShadowCampaigns,
+} from '@/lib/api';
+import type {
+  ShadowCampaignData,
+  ShadowImportSummary,
+} from '@/lib/api';
 
 // ============================================================================
 // TYPES
@@ -35,90 +44,78 @@ interface SelfCompetitionAlert {
   recommendation: string;
 }
 
+interface ShadowPageData {
+  campaigns: ShadowCampaignData[];
+  isLoading: boolean;
+  isUsingMockData: boolean;
+  refetch: () => Promise<void>;
+}
+
+interface ShadowConnectInput {
+  brandId: string;
+  adAccountId: string;
+  accessToken: string;
+}
+
 // ============================================================================
 // MOCK DATA - Indian Health Supplement Campaigns
 // ============================================================================
 
 const MOCK_SHADOW_PREDICTIONS: ShadowPrediction[] = [
+  { id: 'sp-001', campaignName: 'Ashwagandha Immunity Q4', adSetName: 'Urban Professionals 25-40', predictedScore: 78, actualScore: 82, accuracy: 95, status: 'accurate', date: '2024-01-15' },
+  { id: 'sp-002', campaignName: 'Ashwagandha Immunity Q4', adSetName: 'Fitness Enthusiasts Metro', predictedScore: 85, actualScore: 79, accuracy: 93, status: 'accurate', date: '2024-01-15' },
+  { id: 'sp-003', campaignName: 'Protein Powder Gym Launch', adSetName: 'Gym Goers 18-30', predictedScore: 88, actualScore: 76, accuracy: 86, status: 'close', date: '2024-01-08' },
+  { id: 'sp-004', campaignName: 'Sleep Better Ashwagandha', adSetName: 'IT Professionals', predictedScore: 81, actualScore: 84, accuracy: 96, status: 'accurate', date: '2024-01-02' },
+];
+
+const MOCK_SHADOW_CAMPAIGNS: ShadowCampaignData[] = [
   {
-    id: 'sp-001',
-    campaignName: 'Ashwagandha Immunity Q4',
-    adSetName: 'Urban Professionals 25-40',
-    predictedScore: 78,
-    actualScore: 82,
-    accuracy: 95,
-    status: 'accurate',
-    date: '2024-01-15',
+    id: 'camp-001',
+    name: 'Ashwagandha Immunity Q4',
+    status: 'active',
+    spend: 186000,
+    impressions: 2450000,
+    clicks: 76320,
+    conversions: 1824,
+    ctr: 3.12,
+    cpc: 2.44,
+    roas: 4.8,
   },
   {
-    id: 'sp-002',
-    campaignName: 'Ashwagandha Immunity Q4',
-    adSetName: 'Fitness Enthusiasts Metro',
-    predictedScore: 85,
-    actualScore: 79,
-    accuracy: 93,
-    status: 'accurate',
-    date: '2024-01-15',
+    id: 'camp-002',
+    name: 'Chyawanprash Winter Push',
+    status: 'paused',
+    spend: 128500,
+    impressions: 1380000,
+    clicks: 42180,
+    conversions: 1042,
+    ctr: 3.06,
+    cpc: 3.05,
+    roas: 3.9,
   },
   {
-    id: 'sp-003',
-    campaignName: 'Chyawanprash Winter Push',
-    adSetName: 'Families North India',
-    predictedScore: 72,
-    actualScore: 68,
-    accuracy: 94,
-    status: 'accurate',
-    date: '2024-01-10',
+    id: 'camp-003',
+    name: 'Protein Powder Gym Launch',
+    status: 'active',
+    spend: 214000,
+    impressions: 3120000,
+    clicks: 91450,
+    conversions: 1516,
+    ctr: 2.93,
+    cpc: 2.34,
+    roas: 5.1,
   },
   {
-    id: 'sp-004',
-    campaignName: 'Protein Powder Gym Launch',
-    adSetName: 'Gym Goers 18-30',
-    predictedScore: 88,
-    actualScore: 76,
-    accuracy: 86,
-    status: 'close',
-    date: '2024-01-08',
-  },
-  {
-    id: 'sp-005',
-    campaignName: 'Protein Powder Gym Launch',
-    adSetName: 'Health Conscious Women',
-    predictedScore: 65,
-    actualScore: 71,
-    accuracy: 91,
-    status: 'accurate',
-    date: '2024-01-08',
-  },
-  {
-    id: 'sp-006',
-    campaignName: 'Multivitamin Daily',
-    adSetName: 'Working Professionals',
-    predictedScore: 70,
-    actualScore: 58,
-    accuracy: 83,
-    status: 'close',
-    date: '2024-01-05',
-  },
-  {
-    id: 'sp-007',
-    campaignName: 'Multivitamin Daily',
-    adSetName: 'Senior Citizens',
-    predictedScore: 62,
-    actualScore: 45,
-    accuracy: 73,
-    status: 'off',
-    date: '2024-01-05',
-  },
-  {
-    id: 'sp-008',
-    campaignName: 'Sleep Better Ashwagandha',
-    adSetName: 'IT Professionals',
-    predictedScore: 81,
-    actualScore: 84,
-    accuracy: 96,
-    status: 'accurate',
-    date: '2024-01-02',
+    id: 'camp-004',
+    name: 'Sleep Better Ashwagandha',
+    status: 'completed',
+    spend: 96500,
+    impressions: 1010000,
+    clicks: 33835,
+    conversions: 708,
+    ctr: 3.35,
+    cpc: 2.85,
+    roas: 4.4,
   },
 ];
 
