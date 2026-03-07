@@ -1,60 +1,20 @@
 /**
  * Concept Predictor (Stage 1)
  *
- * Pre-production prediction using persona jury evaluation.
- * Each persona evaluates ad concepts independently via LLM prompts,
- * producing Creative Potential Score (CPS) and Engagement Potential Score (EPS).
+ * Evaluates creative concepts before production using LLM analysis.
+ * Returns scores across multiple dimensions plus a go/no-go recommendation.
  */
 
-import type {
-  PersonaConfig,
-  PersonaDefinition,
-  CISEPackData,
-  CISEInsight,
-} from '@synthetica/shared';
+import type { Env } from '../../types.js';
+import { createLLMClient, type LLMClient } from '../../lib/llm.js';
+
+// ============================================================================
+// Legacy Types (for backward compatibility with TAFP-based prediction flow)
+// ============================================================================
 
 /**
- * Theme-Angle-Format-Persona cell representing a single concept variant
- */
-export interface TAFPCell {
-  /** Unique identifier for this cell */
-  id: string;
-  /** Theme extracted from CISE insights */
-  theme: string;
-  /** Specific creative angle */
-  angle: string;
-  /** Ad format (e.g., 'video_15s', 'carousel') */
-  format: string;
-  /** Target persona type */
-  personaType: string;
-  /** Optional metadata */
-  metadata?: Record<string, unknown>;
-}
-
-/**
- * Individual jury member's verdict on a concept
- */
-export interface JuryVerdict {
-  /** Persona ID who gave this verdict */
-  personaId: string;
-  /** Persona name for display */
-  personaName: string;
-  /** Creative Potential Score (0-100) */
-  cps: number;
-  /** Engagement Potential Score (0-100) */
-  eps: number;
-  /** Reasoning for the scores */
-  reasoning: string;
-  /** Key strengths identified */
-  strengths: string[];
-  /** Key weaknesses identified */
-  weaknesses: string[];
-  /** Confidence in this verdict (0-1) */
-  confidence: number;
-}
-
-/**
- * Concept prediction output
+ * @deprecated Use ConceptPredictionResult instead for Two-Stage Prediction.
+ * Legacy concept prediction output for TAFP cell-based predictions.
  */
 export interface ConceptPrediction {
   /** Cell ID this prediction is for */
@@ -68,7 +28,7 @@ export interface ConceptPrediction {
   /** Percentile rank among all predictions in session (0-100) */
   percentileRank: number;
   /** Individual jury verdicts */
-  juryVerdicts: JuryVerdict[];
+  juryVerdicts: LegacyJuryVerdict[];
   /** Overall confidence in prediction (0-1) */
   confidence: number;
   /** Recommendation based on percentile gating */
@@ -82,19 +42,11 @@ export interface ConceptPrediction {
 }
 
 /**
- * Weights for composite score calculation
+ * @deprecated Legacy jury verdict for TAFP-based predictions.
  */
-export interface CompositeWeights {
-  /** Weight for Creative Potential Score (0-1) */
-  cps: number;
-  /** Weight for Engagement Potential Score (0-1) */
-  eps: number;
-}
-
-/**
- * LLM response structure for jury evaluation
- */
-interface LLMJuryResponse {
+export interface LegacyJuryVerdict {
+  personaId: string;
+  personaName: string;
   cps: number;
   eps: number;
   reasoning: string;
@@ -103,554 +55,398 @@ interface LLMJuryResponse {
   confidence: number;
 }
 
+// ============================================================================
+// Two-Stage Prediction Types (new interface)
+// ============================================================================
+
+/**
+ * Creative brief input for concept evaluation
+ */
+export interface CreativeBrief {
+  /** Brand name */
+  brand: string;
+  /** Product/service category */
+  category: string;
+  /** Target audience description */
+  targetAudience: string;
+  /** Creative concept description */
+  creativeConcept: string;
+  /** Ad format (e.g., 'video_15s', 'carousel', 'static_image') */
+  format: string;
+  /** Optional additional context */
+  additionalContext?: string;
+}
+
+/**
+ * Individual score with reasoning
+ */
+export interface ConceptScore {
+  /** Score value (0-100) */
+  score: number;
+  /** Reasoning for the score */
+  reasoning: string;
+}
+
+/**
+ * All dimension scores returned by the predictor
+ */
+export interface ConceptScores {
+  /** How clear and understandable is the concept? (0-100) */
+  clarity: ConceptScore;
+  /** How differentiated is this from competitors? (0-100) */
+  differentiation: ConceptScore;
+  /** How well does this fit the target audience? (0-100) */
+  audienceFit: ConceptScore;
+  /** How emotionally resonant is the concept? (0-100) */
+  emotionalResonance: ConceptScore;
+  /** How culturally relevant is this for the market? (0-100) */
+  culturalRelevance: ConceptScore;
+}
+
+/**
+ * Go/no-go gate recommendation
+ */
+export type GateRecommendation = 'go' | 'no-go' | 'revise';
+
+/**
+ * Complete concept prediction result
+ */
+export interface ConceptPredictionResult {
+  /** Unique prediction ID */
+  id: string;
+  /** Input brief */
+  brief: CreativeBrief;
+  /** Individual dimension scores */
+  scores: ConceptScores;
+  /** Overall weighted concept score (0-100) */
+  overallConceptScore: number;
+  /** Go/no-go gate recommendation */
+  gateRecommendation: GateRecommendation;
+  /** Summary reasoning for the gate decision */
+  gateReasoning: string;
+  /** Confidence in the prediction (0-1) */
+  confidence: number;
+  /** Timestamp */
+  createdAt: string;
+}
+
+/**
+ * Weights for calculating overall concept score
+ */
+export interface ConceptScoreWeights {
+  clarity: number;
+  differentiation: number;
+  audienceFit: number;
+  emotionalResonance: number;
+  culturalRelevance: number;
+}
+
 /**
  * Configuration for the ConceptPredictor
  */
 export interface ConceptPredictorConfig {
-  /** Composite score weights */
-  weights?: CompositeWeights;
-  /** OpenAI API key */
-  openaiApiKey?: string;
-  /** Anthropic API key */
-  anthropicApiKey?: string;
-  /** LLM model to use */
-  model?: 'gpt-4o' | 'gpt-4o-mini' | 'claude-3-5-sonnet-20241022';
-  /** Max concurrent LLM calls */
-  maxConcurrency?: number;
+  /** LLM client instance */
+  llmClient?: LLMClient;
+  /** Score weights (must sum to 1) */
+  weights?: ConceptScoreWeights;
+  /** Threshold for 'go' recommendation (0-100) */
+  goThreshold?: number;
+  /** Threshold for 'revise' recommendation (0-100) */
+  reviseThreshold?: number;
 }
 
-/** Default composite weights */
-const DEFAULT_WEIGHTS: CompositeWeights = {
-  cps: 0.5,
-  eps: 0.5,
+/** Default score weights */
+const DEFAULT_WEIGHTS: ConceptScoreWeights = {
+  clarity: 0.15,
+  differentiation: 0.25,
+  audienceFit: 0.25,
+  emotionalResonance: 0.20,
+  culturalRelevance: 0.15,
 };
 
+/** Default thresholds */
+const DEFAULT_GO_THRESHOLD = 70;
+const DEFAULT_REVISE_THRESHOLD = 50;
+
 /**
- * ConceptPredictor evaluates ad concepts using persona jury.
+ * LLM response structure for concept evaluation
+ */
+interface LLMConceptResponse {
+  clarity: { score: number; reasoning: string };
+  differentiation: { score: number; reasoning: string };
+  audience_fit: { score: number; reasoning: string };
+  emotional_resonance: { score: number; reasoning: string };
+  cultural_relevance: { score: number; reasoning: string };
+  overall_assessment: string;
+  confidence: number;
+}
+
+/**
+ * ConceptPredictor evaluates creative concepts using LLM analysis.
  *
  * @example
  * ```ts
- * const predictor = new ConceptPredictor({
- *   openaiApiKey: process.env.OPENAI_API_KEY,
+ * const predictor = new ConceptPredictor(env);
+ *
+ * const result = await predictor.predict({
+ *   brand: 'Acme Corp',
+ *   category: 'Consumer Electronics',
+ *   targetAudience: 'Young professionals aged 25-35',
+ *   creativeConcept: 'Showcasing work-life balance with the product',
+ *   format: 'video_15s',
  * });
  *
- * const prediction = await predictor.predict(cell, jury, packData);
- * console.log(prediction.compositeScore); // 75.5
- * console.log(prediction.recommendation); // 'produce'
+ * console.log(result.overallConceptScore); // 75.5
+ * console.log(result.gateRecommendation); // 'go'
  * ```
  */
 export class ConceptPredictor {
-  private readonly weights: CompositeWeights;
-  private readonly openaiApiKey: string | undefined;
-  private readonly anthropicApiKey: string | undefined;
-  private readonly model: string;
-  private readonly maxConcurrency: number;
+  private readonly llmClient: LLMClient;
+  private readonly weights: ConceptScoreWeights;
+  private readonly goThreshold: number;
+  private readonly reviseThreshold: number;
 
-  constructor(config: ConceptPredictorConfig = {}) {
-    this.weights = config.weights ?? DEFAULT_WEIGHTS;
-    this.openaiApiKey = config.openaiApiKey;
-    this.anthropicApiKey = config.anthropicApiKey;
-    this.model = config.model ?? 'gpt-4o-mini';
-    this.maxConcurrency = config.maxConcurrency ?? 5;
+  constructor(envOrConfig: Env | ConceptPredictorConfig) {
+    if ('SYNTHETICA_DB' in envOrConfig) {
+      // Env passed - create LLM client from env
+      this.llmClient = createLLMClient(envOrConfig);
+      this.weights = DEFAULT_WEIGHTS;
+      this.goThreshold = DEFAULT_GO_THRESHOLD;
+      this.reviseThreshold = DEFAULT_REVISE_THRESHOLD;
+    } else {
+      // Config passed
+      if (!envOrConfig.llmClient) {
+        throw new Error('llmClient is required in config');
+      }
+      this.llmClient = envOrConfig.llmClient;
+      this.weights = envOrConfig.weights ?? DEFAULT_WEIGHTS;
+      this.goThreshold = envOrConfig.goThreshold ?? DEFAULT_GO_THRESHOLD;
+      this.reviseThreshold = envOrConfig.reviseThreshold ?? DEFAULT_REVISE_THRESHOLD;
 
-    // Validate weights sum to 1
-    const weightSum = this.weights.cps + this.weights.eps;
-    if (Math.abs(weightSum - 1) > 0.001) {
-      throw new Error(`Composite weights must sum to 1, got ${weightSum}`);
+      // Validate weights sum to 1
+      const weightSum = Object.values(this.weights).reduce((a, b) => a + b, 0);
+      if (Math.abs(weightSum - 1) > 0.001) {
+        throw new Error(`Concept score weights must sum to 1, got ${weightSum}`);
+      }
     }
   }
 
   /**
-   * Predicts concept potential using persona jury evaluation.
+   * Predicts concept potential using LLM evaluation.
    *
-   * @param cell - TAFP cell to evaluate
-   * @param jury - Array of persona configs to use as jury
-   * @param packData - CISE pack data for context
-   * @returns ConceptPrediction with scores and recommendation
+   * @param brief - Creative brief to evaluate
+   * @returns ConceptPredictionResult with scores and gate recommendation
    */
-  async predict(
-    cell: TAFPCell,
-    jury: PersonaConfig[],
-    packData: CISEPackData
-  ): Promise<ConceptPrediction> {
-    if (jury.length === 0) {
-      throw new Error('Jury cannot be empty');
+  async predict(brief: CreativeBrief): Promise<ConceptPredictionResult> {
+    const prompt = this.buildEvaluationPrompt(brief);
+
+    const response = await this.llmClient.generateJson<LLMConceptResponse>(
+      [
+        {
+          role: 'system',
+          content: `You are an expert creative strategist and advertising analyst. Evaluate creative concepts with detailed, actionable insights. Be critical but constructive. Return valid JSON only.`,
+        },
+        {
+          role: 'user',
+          content: prompt,
+        },
+      ],
+      {
+        temperature: 0.4,
+        maxTokens: 1500,
+      }
+    );
+
+    const parsed = response.parsed;
+    if (!parsed) {
+      throw new Error('Failed to parse LLM response');
     }
 
-    // Evaluate each jury member in parallel (with concurrency limit)
-    const verdicts = await this.evaluateJury(cell, jury, packData);
-
-    // Calculate aggregate scores
-    const avgCps = verdicts.reduce((sum, v) => sum + v.cps, 0) / verdicts.length;
-    const avgEps = verdicts.reduce((sum, v) => sum + v.eps, 0) / verdicts.length;
-    const compositeScore = this.calculateCompositeScore(avgCps, avgEps);
-
-    // Calculate confidence (based on verdict consistency)
-    const confidence = this.calculateConfidence(verdicts);
-
-    // Calculate Spearman readiness score
-    const spearmanReadiness = this.calculateSpearmanReadiness(verdicts);
-
-    // Generate consensus and dissent
-    const { consensusReason, dissent } = this.generateConsensus(verdicts);
+    const scores = this.extractScores(parsed);
+    const overallConceptScore = this.calculateOverallScore(scores);
+    const gateRecommendation = this.determineGate(overallConceptScore);
+    const gateReasoning = this.buildGateReasoning(
+      gateRecommendation,
+      overallConceptScore,
+      parsed.overall_assessment
+    );
 
     return {
-      cellId: cell.id,
-      cps: Math.round(avgCps * 10) / 10,
-      eps: Math.round(avgEps * 10) / 10,
-      compositeScore: Math.round(compositeScore * 10) / 10,
-      percentileRank: 0, // Set by PercentileGate
-      juryVerdicts: verdicts,
-      confidence,
-      recommendation: 'produce', // Set by PercentileGate
-      spearmanReadiness,
-      consensusReason,
-      dissent,
+      id: generatePredictionId(),
+      brief,
+      scores,
+      overallConceptScore: Math.round(overallConceptScore * 10) / 10,
+      gateRecommendation,
+      gateReasoning,
+      confidence: Math.min(1, Math.max(0, parsed.confidence ?? 0.7)),
+      createdAt: new Date().toISOString(),
     };
   }
 
   /**
-   * Evaluates all jury members with concurrency limit.
+   * Builds the evaluation prompt for the LLM.
    */
-  private async evaluateJury(
-    cell: TAFPCell,
-    jury: PersonaConfig[],
-    packData: CISEPackData
-  ): Promise<JuryVerdict[]> {
-    const results: JuryVerdict[] = [];
-    const queue = [...jury];
+  private buildEvaluationPrompt(brief: CreativeBrief): string {
+    return `## CREATIVE CONCEPT EVALUATION
 
-    // Process in batches
-    while (queue.length > 0) {
-      const batch = queue.splice(0, this.maxConcurrency);
-      const batchResults = await Promise.all(
-        batch.map((persona) => this.evaluatePersona(cell, persona, packData))
-      );
-      results.push(...batchResults);
-    }
+Evaluate the following creative concept across five key dimensions.
 
-    return results;
-  }
+### BRIEF DETAILS
+**Brand:** ${brief.brand}
+**Category:** ${brief.category}
+**Target Audience:** ${brief.targetAudience}
+**Creative Concept:** ${brief.creativeConcept}
+**Format:** ${brief.format}
+${brief.additionalContext ? `**Additional Context:** ${brief.additionalContext}` : ''}
 
-  /**
-   * Evaluates a single persona's verdict on the concept.
-   */
-  private async evaluatePersona(
-    cell: TAFPCell,
-    persona: PersonaConfig,
-    packData: CISEPackData
-  ): Promise<JuryVerdict> {
-    const definition = persona.personaJson;
-    const prompt = this.buildEvaluationPrompt(cell, definition, packData);
+### EVALUATION CRITERIA
 
-    try {
-      const response = await this.callLLM(prompt);
-      return {
-        personaId: persona.id,
-        personaName: definition.name,
-        cps: this.clampScore(response.cps),
-        eps: this.clampScore(response.eps),
-        reasoning: response.reasoning,
-        strengths: response.strengths,
-        weaknesses: response.weaknesses,
-        confidence: Math.min(1, Math.max(0, response.confidence)),
-      };
-    } catch (error) {
-      // Return neutral verdict on failure
-      return {
-        personaId: persona.id,
-        personaName: definition.name,
-        cps: 50,
-        eps: 50,
-        reasoning: 'Evaluation failed - using neutral scores',
-        strengths: [],
-        weaknesses: [],
-        confidence: 0.1,
-      };
-    }
-  }
+Score each dimension from 0-100 with detailed reasoning:
 
-  /**
-   * Builds the evaluation prompt for a persona.
-   */
-  private buildEvaluationPrompt(
-    cell: TAFPCell,
-    persona: PersonaDefinition,
-    packData: CISEPackData
-  ): string {
-    const painPoints = this.formatInsights(packData.painPoints.slice(0, 5));
-    const desires = this.formatInsights(packData.desires.slice(0, 5));
-    const triggers = this.formatInsights(packData.triggers.slice(0, 3));
-    const languageTips = packData.languagePatterns
-      .slice(0, 3)
-      .map((p) => `"${p.pattern}" - ${p.examples[0] ?? ''}`)
-      .join('\n');
+1. **Clarity (0-100)**: How clear, understandable, and memorable is the core message? Can the audience immediately grasp what's being communicated?
 
-    return `You are evaluating an ad concept as a specific consumer persona.
+2. **Differentiation (0-100)**: How distinctive is this concept compared to typical category advertising? Does it stand out from competitors?
 
-## YOUR PERSONA
-Name: ${persona.name}
-Age: ${persona.age}
-Gender: ${persona.gender}
-Location: ${persona.location}
-Occupation: ${persona.occupation}
-Income: ${persona.income}
-NCCS Class: ${persona.nccs}
+3. **Audience Fit (0-100)**: How well does this concept resonate with the specified target audience? Does it address their needs, desires, and pain points?
 
-Psychographics:
-- Values: ${persona.psychographics.values.join(', ')}
-- Interests: ${persona.psychographics.interests.join(', ')}
-- Pain Points: ${persona.psychographics.painPoints.join(', ')}
-- Media Consumption: ${persona.psychographics.mediaConsumption.join(', ')}
+4. **Emotional Resonance (0-100)**: How emotionally engaging is the concept? Will it create a lasting impression and drive action?
 
-Buying Behavior:
-- Triggers: ${persona.buyingBehavior.triggers.join(', ')}
-- Barriers: ${persona.buyingBehavior.barriers.join(', ')}
-- Decision Factors: ${persona.buyingBehavior.decisionFactors.join(', ')}
-- Preferred Channels: ${persona.buyingBehavior.preferredChannels.join(', ')}
+5. **Cultural Relevance (0-100)**: How well does this concept fit with current cultural context, trends, and sensibilities? Is it appropriate for the market?
 
-## AD CONCEPT TO EVALUATE
-Theme: ${cell.theme}
-Angle: ${cell.angle}
-Format: ${cell.format}
-Target Persona Type: ${cell.personaType}
-
-## CATEGORY INSIGHTS (from consumer research)
-Pain Points:
-${painPoints}
-
-Desires:
-${desires}
-
-Purchase Triggers:
-${triggers}
-
-Language Patterns (how consumers talk):
-${languageTips}
-
-## YOUR TASK
-As this persona, evaluate how this ad concept would resonate with you.
-
-Score on two dimensions (0-100):
-1. CPS (Creative Potential Score): How creative, novel, and attention-grabbing is this concept?
-2. EPS (Engagement Potential Score): How likely are you to engage (watch, click, share) with this ad?
+### RESPONSE FORMAT
 
 Respond ONLY with valid JSON:
 {
-  "cps": <number 0-100>,
-  "eps": <number 0-100>,
-  "reasoning": "<2-3 sentences explaining your scores>",
-  "strengths": ["<strength1>", "<strength2>"],
-  "weaknesses": ["<weakness1>", "<weakness2>"],
-  "confidence": <number 0-1 representing how confident you are in your evaluation>
+  "clarity": {
+    "score": <number 0-100>,
+    "reasoning": "<2-3 sentences explaining the score>"
+  },
+  "differentiation": {
+    "score": <number 0-100>,
+    "reasoning": "<2-3 sentences explaining the score>"
+  },
+  "audience_fit": {
+    "score": <number 0-100>,
+    "reasoning": "<2-3 sentences explaining the score>"
+  },
+  "emotional_resonance": {
+    "score": <number 0-100>,
+    "reasoning": "<2-3 sentences explaining the score>"
+  },
+  "cultural_relevance": {
+    "score": <number 0-100>,
+    "reasoning": "<2-3 sentences explaining the score>"
+  },
+  "overall_assessment": "<3-4 sentences summarizing the concept's potential and key recommendations>",
+  "confidence": <number 0-1 representing confidence in this evaluation>
 }`;
   }
 
   /**
-   * Formats CISE insights for prompt.
+   * Extracts scores from LLM response.
    */
-  private formatInsights(insights: CISEInsight[]): string {
-    return insights.map((i) => `- ${i.text} (mentioned ${i.frequency}x)`).join('\n');
+  private extractScores(response: LLMConceptResponse): ConceptScores {
+    return {
+      clarity: {
+        score: this.clampScore(response.clarity?.score ?? 50),
+        reasoning: response.clarity?.reasoning ?? 'No reasoning provided',
+      },
+      differentiation: {
+        score: this.clampScore(response.differentiation?.score ?? 50),
+        reasoning: response.differentiation?.reasoning ?? 'No reasoning provided',
+      },
+      audienceFit: {
+        score: this.clampScore(response.audience_fit?.score ?? 50),
+        reasoning: response.audience_fit?.reasoning ?? 'No reasoning provided',
+      },
+      emotionalResonance: {
+        score: this.clampScore(response.emotional_resonance?.score ?? 50),
+        reasoning: response.emotional_resonance?.reasoning ?? 'No reasoning provided',
+      },
+      culturalRelevance: {
+        score: this.clampScore(response.cultural_relevance?.score ?? 50),
+        reasoning: response.cultural_relevance?.reasoning ?? 'No reasoning provided',
+      },
+    };
   }
 
   /**
-   * Calls the LLM for evaluation.
+   * Calculates the weighted overall concept score.
    */
-  private async callLLM(prompt: string): Promise<LLMJuryResponse> {
-    if (this.model.startsWith('gpt')) {
-      return this.callOpenAI(prompt);
+  private calculateOverallScore(scores: ConceptScores): number {
+    return (
+      scores.clarity.score * this.weights.clarity +
+      scores.differentiation.score * this.weights.differentiation +
+      scores.audienceFit.score * this.weights.audienceFit +
+      scores.emotionalResonance.score * this.weights.emotionalResonance +
+      scores.culturalRelevance.score * this.weights.culturalRelevance
+    );
+  }
+
+  /**
+   * Determines gate recommendation based on overall score.
+   */
+  private determineGate(overallScore: number): GateRecommendation {
+    if (overallScore >= this.goThreshold) {
+      return 'go';
+    } else if (overallScore >= this.reviseThreshold) {
+      return 'revise';
     } else {
-      return this.callAnthropic(prompt);
+      return 'no-go';
     }
   }
 
   /**
-   * Calls OpenAI API.
+   * Builds the reasoning for the gate decision.
    */
-  private async callOpenAI(prompt: string): Promise<LLMJuryResponse> {
-    if (!this.openaiApiKey) {
-      throw new Error('OPENAI_API_KEY not configured');
+  private buildGateReasoning(
+    gate: GateRecommendation,
+    score: number,
+    assessment: string
+  ): string {
+    const scoreText = `Overall concept score: ${Math.round(score)}/100.`;
+
+    switch (gate) {
+      case 'go':
+        return `${scoreText} This concept shows strong potential across key dimensions. ${assessment}`;
+      case 'revise':
+        return `${scoreText} This concept has potential but requires refinement in weaker areas. ${assessment}`;
+      case 'no-go':
+        return `${scoreText} This concept needs significant rework before proceeding. ${assessment}`;
     }
-
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.openaiApiKey}`,
-      },
-      body: JSON.stringify({
-        model: this.model,
-        messages: [
-          {
-            role: 'system',
-            content: 'You are a consumer behavior analyst. Respond only with valid JSON.',
-          },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.7,
-        max_tokens: 500,
-        response_format: { type: 'json_object' },
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`OpenAI API error: ${error}`);
-    }
-
-    const data = (await response.json()) as {
-      choices: Array<{ message: { content: string } }>;
-    };
-    const content = data.choices[0]?.message?.content ?? '{}';
-
-    return this.parseJuryResponse(content);
-  }
-
-  /**
-   * Calls Anthropic API.
-   */
-  private async callAnthropic(prompt: string): Promise<LLMJuryResponse> {
-    if (!this.anthropicApiKey) {
-      throw new Error('ANTHROPIC_API_KEY not configured');
-    }
-
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': this.anthropicApiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: this.model,
-        max_tokens: 500,
-        messages: [{ role: 'user', content: prompt }],
-        system: 'You are a consumer behavior analyst. Respond only with valid JSON.',
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Anthropic API error: ${error}`);
-    }
-
-    const data = (await response.json()) as {
-      content: Array<{ type: string; text: string }>;
-    };
-    const textContent = data.content.find((c) => c.type === 'text');
-    const content = textContent?.text ?? '{}';
-
-    return this.parseJuryResponse(content);
-  }
-
-  /**
-   * Parses LLM response into structured format.
-   */
-  private parseJuryResponse(content: string): LLMJuryResponse {
-    try {
-      // Extract JSON from potential markdown code blocks
-      const jsonMatch = content.match(/```json\s*([\s\S]*?)\s*```/) ||
-        content.match(/```\s*([\s\S]*?)\s*```/);
-      const jsonStr = jsonMatch ? jsonMatch[1]! : content;
-
-      const parsed = JSON.parse(jsonStr) as Partial<LLMJuryResponse>;
-
-      return {
-        cps: typeof parsed.cps === 'number' ? parsed.cps : 50,
-        eps: typeof parsed.eps === 'number' ? parsed.eps : 50,
-        reasoning: typeof parsed.reasoning === 'string' ? parsed.reasoning : '',
-        strengths: Array.isArray(parsed.strengths) ? parsed.strengths : [],
-        weaknesses: Array.isArray(parsed.weaknesses) ? parsed.weaknesses : [],
-        confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,
-      };
-    } catch {
-      return {
-        cps: 50,
-        eps: 50,
-        reasoning: 'Failed to parse response',
-        strengths: [],
-        weaknesses: [],
-        confidence: 0.1,
-      };
-    }
-  }
-
-  /**
-   * Calculates composite score from CPS and EPS.
-   */
-  private calculateCompositeScore(cps: number, eps: number): number {
-    return this.weights.cps * cps + this.weights.eps * eps;
   }
 
   /**
    * Clamps score to 0-100 range.
    */
   private clampScore(score: number): number {
-    return Math.min(100, Math.max(0, score));
-  }
-
-  /**
-   * Calculates confidence based on verdict consistency.
-   * Lower variance = higher confidence.
-   */
-  private calculateConfidence(verdicts: JuryVerdict[]): number {
-    if (verdicts.length < 2) return 0.5;
-
-    const cpsValues = verdicts.map((v) => v.cps);
-    const epsValues = verdicts.map((v) => v.eps);
-
-    const cpsStdDev = this.standardDeviation(cpsValues);
-    const epsStdDev = this.standardDeviation(epsValues);
-
-    // Average std dev, normalized to 0-1 (assuming max reasonable std dev is 30)
-    const avgStdDev = (cpsStdDev + epsStdDev) / 2;
-    const consistencyScore = Math.max(0, 1 - avgStdDev / 30);
-
-    // Also factor in individual verdict confidence
-    const avgVerdictConfidence =
-      verdicts.reduce((sum, v) => sum + v.confidence, 0) / verdicts.length;
-
-    return Math.round((consistencyScore * 0.6 + avgVerdictConfidence * 0.4) * 100) / 100;
-  }
-
-  /**
-   * Calculates standard deviation.
-   */
-  private standardDeviation(values: number[]): number {
-    const n = values.length;
-    if (n < 2) return 0;
-
-    const mean = values.reduce((sum, v) => sum + v, 0) / n;
-    const squaredDiffs = values.map((v) => Math.pow(v - mean, 2));
-    const variance = squaredDiffs.reduce((sum, v) => sum + v, 0) / (n - 1);
-
-    return Math.sqrt(variance);
-  }
-
-  /**
-   * Calculates Spearman rank correlation readiness score.
-   * Higher score = more ready for calibration tracking.
-   */
-  private calculateSpearmanReadiness(verdicts: JuryVerdict[]): number {
-    if (verdicts.length < 3) return 0;
-
-    // Readiness factors:
-    // 1. Sufficient jury size (>= 7 is ideal)
-    const sizeScore = Math.min(1, verdicts.length / 7);
-
-    // 2. Score variance (need some variance for correlation)
-    const cpsValues = verdicts.map((v) => v.cps);
-    const epsValues = verdicts.map((v) => v.eps);
-    const cpsStdDev = this.standardDeviation(cpsValues);
-    const epsStdDev = this.standardDeviation(epsValues);
-    const varianceScore = Math.min(1, (cpsStdDev + epsStdDev) / 20);
-
-    // 3. Average confidence
-    const avgConfidence =
-      verdicts.reduce((sum, v) => sum + v.confidence, 0) / verdicts.length;
-
-    return Math.round((sizeScore * 0.3 + varianceScore * 0.3 + avgConfidence * 0.4) * 100) / 100;
-  }
-
-  /**
-   * Generates consensus reason and dissent from verdicts.
-   */
-  private generateConsensus(verdicts: JuryVerdict[]): {
-    consensusReason: string;
-    dissent: string[];
-  } {
-    if (verdicts.length === 0) {
-      return { consensusReason: 'No jury verdicts', dissent: [] };
-    }
-
-    // Collect all strengths and weaknesses
-    const allStrengths = verdicts.flatMap((v) => v.strengths);
-    const allWeaknesses = verdicts.flatMap((v) => v.weaknesses);
-
-    // Find most common strengths/weaknesses
-    const topStrengths = this.findMostCommon(allStrengths, 2);
-    const topWeaknesses = this.findMostCommon(allWeaknesses, 2);
-
-    // Calculate average scores
-    const avgCps = verdicts.reduce((sum, v) => sum + v.cps, 0) / verdicts.length;
-    const avgEps = verdicts.reduce((sum, v) => sum + v.eps, 0) / verdicts.length;
-
-    // Generate consensus
-    let consensusReason = '';
-    if (avgCps >= 70 && avgEps >= 70) {
-      consensusReason = `Strong concept with high creative (${Math.round(avgCps)}) and engagement (${Math.round(avgEps)}) potential.`;
-    } else if (avgCps >= 50 && avgEps >= 50) {
-      consensusReason = `Moderate potential. Could benefit from refinement.`;
-    } else {
-      consensusReason = `Weak resonance with target audience. Consider major revisions.`;
-    }
-
-    if (topStrengths.length > 0) {
-      consensusReason += ` Strengths: ${topStrengths.join(', ')}.`;
-    }
-    if (topWeaknesses.length > 0) {
-      consensusReason += ` Areas for improvement: ${topWeaknesses.join(', ')}.`;
-    }
-
-    // Find dissenting opinions (scores significantly different from mean)
-    const dissent: string[] = [];
-    const compositeThreshold = 15; // Points away from mean to be considered dissent
-
-    for (const verdict of verdicts) {
-      const verdictComposite = (verdict.cps + verdict.eps) / 2;
-      const avgComposite = (avgCps + avgEps) / 2;
-
-      if (Math.abs(verdictComposite - avgComposite) > compositeThreshold) {
-        const direction = verdictComposite > avgComposite ? 'more positive' : 'more critical';
-        dissent.push(`${verdict.personaName} was ${direction}: "${verdict.reasoning.slice(0, 100)}"`);
-      }
-    }
-
-    return { consensusReason, dissent: dissent.slice(0, 3) };
-  }
-
-  /**
-   * Finds most common items in array.
-   */
-  private findMostCommon(items: string[], topN: number): string[] {
-    const counts = new Map<string, number>();
-    for (const item of items) {
-      const normalized = item.toLowerCase().trim();
-      if (normalized) {
-        counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
-      }
-    }
-
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, topN)
-      .map(([item]) => item);
+    return Math.min(100, Math.max(0, Math.round(score)));
   }
 }
 
 /**
- * Creates a TAFP cell from components.
+ * Generates a unique prediction ID.
  */
-export function createTAFPCell(
-  theme: string,
-  angle: string,
-  format: string,
-  personaType: string,
-  metadata?: Record<string, unknown>
-): TAFPCell {
-  const id = `tafp_${hashString(`${theme}|${angle}|${format}|${personaType}`)}`;
-  return { id, theme, angle, format, personaType, metadata };
+function generatePredictionId(): string {
+  const timestamp = Date.now().toString(36);
+  const random = Math.random().toString(36).substring(2, 8);
+  return `pred_${timestamp}${random}`;
 }
 
 /**
- * Simple string hash for cell ID generation.
+ * Creates a ConceptPredictor from environment.
  */
-function hashString(str: string): string {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  return Math.abs(hash).toString(36);
+export function createConceptPredictor(env: Env): ConceptPredictor {
+  return new ConceptPredictor(env);
+}
+
+/**
+ * Convenience function to run a concept prediction.
+ */
+export async function predictConcept(
+  env: Env,
+  brief: CreativeBrief
+): Promise<ConceptPredictionResult> {
+  const predictor = createConceptPredictor(env);
+  return predictor.predict(brief);
 }

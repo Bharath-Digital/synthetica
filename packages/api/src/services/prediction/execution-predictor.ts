@@ -7,8 +7,15 @@
  * Analyzes:
  * - Visual quality: composition, color contrast, text readability, brand consistency
  * - Production quality: resolution, lighting, professional vs amateur
+ * - Audio quality: clarity, mixing, music selection (for video)
+ * - Pacing: scene timing, attention retention (for video)
  * - CTA effectiveness: visibility, urgency, placement
  * - Thumbnail appeal: click-worthiness, curiosity gap, emotional resonance
+ *
+ * Stage 2 Gate Logic:
+ * - Compares execution against original concept prediction scores
+ * - Returns execution_score (0-100) + delta from concept score
+ * - Detects execution drift (concept was strong but execution weakened it)
  */
 
 import type { ConceptPrediction } from './concept-predictor.js';
@@ -66,6 +73,30 @@ export interface ProductionQualityScores {
 }
 
 /**
+ * Audio quality sub-scores (for video)
+ */
+export interface AudioQualityScores {
+  /** Voice clarity and audibility (0-100) */
+  clarity: number;
+  /** Audio mixing and balance (0-100) */
+  mixing: number;
+  /** Music selection appropriateness (0-100) */
+  musicSelection: number;
+}
+
+/**
+ * Pacing sub-scores (for video)
+ */
+export interface PacingScores {
+  /** Scene timing and transitions (0-100) */
+  sceneTiming: number;
+  /** Attention retention / hook effectiveness (0-100) */
+  attentionRetention: number;
+  /** Overall flow and rhythm (0-100) */
+  flow: number;
+}
+
+/**
  * CTA effectiveness sub-scores
  */
 export interface CTAEffectivenessScores {
@@ -95,6 +126,8 @@ export interface ThumbnailAppealScores {
 export interface VisionAnalysisResult {
   visualQuality: VisualQualityScores;
   productionQuality: ProductionQualityScores;
+  audioQuality: AudioQualityScores;
+  pacing: PacingScores;
   ctaEffectiveness: CTAEffectivenessScores;
   thumbnailAppeal: ThumbnailAppealScores;
   /** Overall execution score (0-100) */
@@ -103,6 +136,22 @@ export interface VisionAnalysisResult {
   recommendations: string[];
   /** Detailed reasoning from vision model */
   reasoning: string;
+}
+
+/**
+ * Execution drift analysis
+ */
+export interface ExecutionDrift {
+  /** Whether significant drift was detected */
+  detected: boolean;
+  /** Delta from concept score (negative = execution weakened concept) */
+  delta: number;
+  /** Drift severity: 'none' | 'minor' | 'moderate' | 'severe' */
+  severity: 'none' | 'minor' | 'moderate' | 'severe';
+  /** Areas where execution diverged from concept strength */
+  driftAreas: string[];
+  /** Specific recommendations to realign execution */
+  realignmentSuggestions: string[];
 }
 
 /**
@@ -147,6 +196,8 @@ export interface ExecutionPrediction {
   executionDetails: ExecutionDetails;
   /** Execution quality assessment */
   quality: ExecutionQuality;
+  /** Execution score (0-100) */
+  executionScore: number;
   /** Adjusted CPS after execution evaluation */
   adjustedCps: number;
   /** Adjusted EPS after execution evaluation */
@@ -155,6 +206,10 @@ export interface ExecutionPrediction {
   adjustedCompositeScore: number;
   /** Adjustment delta (-100 to +100) */
   adjustmentDelta: number;
+  /** Delta from original concept score */
+  conceptDelta: number;
+  /** Execution drift analysis */
+  drift: ExecutionDrift;
   /** Final recommendation */
   recommendation: 'launch' | 'revise' | 'hold';
   /** Estimated CPM based on execution quality */
@@ -222,6 +277,16 @@ interface VisionAPIResponse {
     lighting: number;
     professional: number;
   };
+  audioQuality: {
+    clarity: number;
+    mixing: number;
+    musicSelection: number;
+  };
+  pacing: {
+    sceneTiming: number;
+    attentionRetention: number;
+    flow: number;
+  };
   ctaEffectiveness: {
     visibility: number;
     urgency: number;
@@ -288,7 +353,8 @@ export class ExecutionPredictor {
         visionAnalysis = await this.analyzeWithVision(
           executionDetails.mediaUrl,
           executionDetails.thumbnailUrl,
-          executionDetails.callToAction
+          executionDetails.callToAction,
+          executionDetails.duration !== null
         );
         quality = this.convertVisionToQuality(visionAnalysis);
       } catch (error) {
@@ -299,10 +365,17 @@ export class ExecutionPredictor {
       quality = this.generateHeuristicQuality(executionDetails);
     }
 
-    // Calculate adjusted scores using calibration weights
+    // Calculate execution score (0-100)
     const executionScore = quality.overallScore;
-    const conceptScore = (conceptPrediction.cps + conceptPrediction.eps) / 2;
+    const conceptScore = conceptPrediction.compositeScore;
 
+    // Calculate concept delta (how much execution differs from concept)
+    const conceptDelta = executionScore - conceptScore;
+
+    // Detect execution drift
+    const drift = this.detectExecutionDrift(conceptPrediction, quality, visionAnalysis);
+
+    // Calculate adjusted scores using calibration weights
     const adjustedCompositeScore =
       conceptScore * this.calibrationWeights.conceptWeight +
       executionScore * this.calibrationWeights.executionWeight;
@@ -323,14 +396,84 @@ export class ExecutionPredictor {
       conceptPrediction,
       executionDetails,
       quality,
+      executionScore: Math.round(executionScore * 10) / 10,
       adjustedCps: Math.round(adjustedCps * 10) / 10,
       adjustedEps: Math.round(adjustedEps * 10) / 10,
       adjustedCompositeScore: Math.round(adjustedCompositeScore * 10) / 10,
       adjustmentDelta: Math.round(adjustment * 10) / 10,
+      conceptDelta: Math.round(conceptDelta * 10) / 10,
+      drift,
       recommendation,
       estimatedCpm: Math.round(estimatedCpm * 100) / 100,
       confidence,
       visionAnalysis,
+    };
+  }
+
+  /**
+   * Detects execution drift - when execution quality diverges from concept strength.
+   */
+  private detectExecutionDrift(
+    conceptPrediction: ConceptPrediction,
+    quality: ExecutionQuality,
+    visionAnalysis?: VisionAnalysisResult
+  ): ExecutionDrift {
+    const conceptScore = conceptPrediction.compositeScore;
+    const executionScore = quality.overallScore;
+    const delta = executionScore - conceptScore;
+
+    // Determine drift severity based on delta magnitude
+    let severity: ExecutionDrift['severity'] = 'none';
+    if (Math.abs(delta) >= 20) {
+      severity = 'severe';
+    } else if (Math.abs(delta) >= 12) {
+      severity = 'moderate';
+    } else if (Math.abs(delta) >= 5) {
+      severity = 'minor';
+    }
+
+    const driftAreas: string[] = [];
+    const realignmentSuggestions: string[] = [];
+
+    // Identify specific drift areas when execution underperforms concept
+    if (delta < -5) {
+      // Concept was strong but execution weakened it
+      if (quality.technicalScore < 60) {
+        driftAreas.push('technical_quality');
+        realignmentSuggestions.push('Improve technical quality: resolution, lighting, audio');
+      }
+      if (quality.creativeScore < 60) {
+        driftAreas.push('creative_execution');
+        realignmentSuggestions.push('Enhance creative execution: composition, visual appeal');
+      }
+      if (quality.brandScore < 60) {
+        driftAreas.push('brand_consistency');
+        realignmentSuggestions.push('Strengthen brand elements: logo placement, brand colors');
+      }
+      if (quality.ctaScore < 60) {
+        driftAreas.push('cta_effectiveness');
+        realignmentSuggestions.push('Make CTA more prominent and compelling');
+      }
+
+      // Add vision-specific drift areas
+      if (visionAnalysis) {
+        if (visionAnalysis.pacing.attentionRetention < 60) {
+          driftAreas.push('pacing');
+          realignmentSuggestions.push('Improve pacing: tighter cuts, stronger hook in first 3 seconds');
+        }
+        if (visionAnalysis.audioQuality.clarity < 60) {
+          driftAreas.push('audio_quality');
+          realignmentSuggestions.push('Enhance audio: clearer voiceover, better mixing');
+        }
+      }
+    }
+
+    return {
+      detected: Math.abs(delta) >= 5,
+      delta: Math.round(delta * 10) / 10,
+      severity,
+      driftAreas,
+      realignmentSuggestions,
     };
   }
 
@@ -341,14 +484,15 @@ export class ExecutionPredictor {
   private async analyzeWithVision(
     mediaUrl: string,
     thumbnailUrl: string | null,
-    callToAction: string
+    callToAction: string,
+    isVideo: boolean = false
   ): Promise<VisionAnalysisResult> {
     if (!this.openaiApiKey) {
       throw new Error('OPENAI_API_KEY not configured');
     }
 
     const imageUrl = thumbnailUrl || mediaUrl;
-    const prompt = this.buildVisionPrompt(callToAction);
+    const prompt = this.buildVisionPrompt(callToAction, isVideo);
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -402,10 +546,33 @@ Respond ONLY with valid JSON matching the exact structure requested.`,
   /**
    * Builds the vision analysis prompt.
    */
-  private buildVisionPrompt(callToAction: string): string {
+  private buildVisionPrompt(callToAction: string, isVideo: boolean = false): string {
+    const audioSection = isVideo
+      ? `
+## Audio Quality (for video)
+- clarity: Voice clarity, no distortion, audible levels
+- mixing: Balance between voice, music, and effects
+- musicSelection: Music appropriateness for brand and message
+
+## Pacing (for video)
+- sceneTiming: Scene transitions, cut timing
+- attentionRetention: Hook in first 3 seconds, maintains interest
+- flow: Overall rhythm and narrative flow`
+      : `
+## Audio Quality (estimate for static)
+- clarity: 70 (not applicable for static)
+- mixing: 70 (not applicable for static)
+- musicSelection: 70 (not applicable for static)
+
+## Pacing (estimate for static)
+- sceneTiming: 70 (not applicable for static)
+- attentionRetention: Based on visual hierarchy and eye flow
+- flow: 70 (not applicable for static)`;
+
     return `Analyze this advertising creative and provide detailed scoring.
 
 CALL-TO-ACTION TEXT: "${callToAction}"
+ASSET TYPE: ${isVideo ? 'Video' : 'Static Image'}
 
 Evaluate and score (0-100) each dimension:
 
@@ -419,6 +586,7 @@ Evaluate and score (0-100) each dimension:
 - resolution: Image sharpness, clarity, no compression artifacts
 - lighting: Lighting quality, shadows, professional look
 - professional: Overall production value (amateur=30, semi-pro=60, professional=85+)
+${audioSection}
 
 ## CTA Effectiveness
 - visibility: Is the CTA visually prominent and easy to find?
@@ -442,6 +610,16 @@ Respond with this exact JSON structure:
     "resolution": <number>,
     "lighting": <number>,
     "professional": <number>
+  },
+  "audioQuality": {
+    "clarity": <number>,
+    "mixing": <number>,
+    "musicSelection": <number>
+  },
+  "pacing": {
+    "sceneTiming": <number>,
+    "attentionRetention": <number>,
+    "flow": <number>
   },
   "ctaEffectiveness": {
     "visibility": <number>,
@@ -483,6 +661,18 @@ Respond with this exact JSON structure:
         professional: this.clampScore(parsed.productionQuality?.professional ?? 70),
       };
 
+      const audioQuality: AudioQualityScores = {
+        clarity: this.clampScore(parsed.audioQuality?.clarity ?? 70),
+        mixing: this.clampScore(parsed.audioQuality?.mixing ?? 70),
+        musicSelection: this.clampScore(parsed.audioQuality?.musicSelection ?? 70),
+      };
+
+      const pacing: PacingScores = {
+        sceneTiming: this.clampScore(parsed.pacing?.sceneTiming ?? 70),
+        attentionRetention: this.clampScore(parsed.pacing?.attentionRetention ?? 70),
+        flow: this.clampScore(parsed.pacing?.flow ?? 70),
+      };
+
       const ctaEffectiveness: CTAEffectivenessScores = {
         visibility: this.clampScore(parsed.ctaEffectiveness?.visibility ?? 70),
         urgency: this.clampScore(parsed.ctaEffectiveness?.urgency ?? 70),
@@ -495,7 +685,7 @@ Respond with this exact JSON structure:
         emotionalResonance: this.clampScore(parsed.thumbnailAppeal?.emotionalResonance ?? 70),
       };
 
-      // Calculate composite score from sub-scores
+      // Calculate composite score from sub-scores (updated weights)
       const visualAvg =
         (visualQuality.composition +
           visualQuality.colorContrast +
@@ -509,6 +699,12 @@ Respond with this exact JSON structure:
           productionQuality.professional) /
         3;
 
+      const audioAvg =
+        (audioQuality.clarity + audioQuality.mixing + audioQuality.musicSelection) / 3;
+
+      const pacingAvg =
+        (pacing.sceneTiming + pacing.attentionRetention + pacing.flow) / 3;
+
       const ctaAvg =
         (ctaEffectiveness.visibility +
           ctaEffectiveness.urgency +
@@ -521,12 +717,20 @@ Respond with this exact JSON structure:
           thumbnailAppeal.emotionalResonance) /
         3;
 
+      // Weighted composite: visual 25%, production 15%, audio 10%, pacing 15%, CTA 20%, thumbnail 15%
       const compositeScore =
-        visualAvg * 0.3 + productionAvg * 0.25 + ctaAvg * 0.25 + thumbnailAvg * 0.2;
+        visualAvg * 0.25 +
+        productionAvg * 0.15 +
+        audioAvg * 0.1 +
+        pacingAvg * 0.15 +
+        ctaAvg * 0.2 +
+        thumbnailAvg * 0.15;
 
       return {
         visualQuality,
         productionQuality,
+        audioQuality,
+        pacing,
         ctaEffectiveness,
         thumbnailAppeal,
         compositeScore: Math.round(compositeScore * 10) / 10,
@@ -548,6 +752,16 @@ Respond with this exact JSON structure:
           resolution: 70,
           lighting: 70,
           professional: 70,
+        },
+        audioQuality: {
+          clarity: 70,
+          mixing: 70,
+          musicSelection: 70,
+        },
+        pacing: {
+          sceneTiming: 70,
+          attentionRetention: 70,
+          flow: 70,
         },
         ctaEffectiveness: {
           visibility: 70,

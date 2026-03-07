@@ -32,6 +32,17 @@ import {
 } from './apis/meta-adlib.js';
 import { scrapeQuoraMultiple } from './scrapers/quora.js';
 import { createPipelineFromEnv } from './extraction/index.js';
+import {
+  ProxyManager,
+  createProxyManagerFromEnv,
+  type ProxyConfig,
+  type ProxyManagerEnv,
+} from './proxy-manager.js';
+import {
+  RateLimiter,
+  createRateLimiter,
+  type DomainRateLimits,
+} from './rate-limiter.js';
 
 interface ExtractedPainPoint {
   text: string;
@@ -484,7 +495,7 @@ export function buildPack(
 
 export type CISEScrapeSource = 'reddit' | 'youtube' | 'meta' | 'quora';
 
-export interface CISEPackBuilderEnv {
+export interface CISEPackBuilderEnv extends ProxyManagerEnv {
   OPENAI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   GOOGLE_API_KEY?: string;
@@ -493,6 +504,10 @@ export interface CISEPackBuilderEnv {
   META_ACCESS_TOKEN?: string;
   META_AD_LIBRARY_TOKEN?: string;
   SYNTHETICA_ASSETS?: any;
+  /** D1 database for rate limiting persistence */
+  DB?: D1Database;
+  /** Custom rate limits per domain (JSON string) */
+  CISE_RATE_LIMITS?: string;
 }
 
 export interface CISEPackBuildRequest {
@@ -684,10 +699,38 @@ function mapMetaAdToSource(category: string, ad: MetaAdRecord): Omit<CISESource,
 export class CISEPackBuilderService {
   private readonly db: D1Database;
   private readonly env: CISEPackBuilderEnv;
+  private readonly proxyManager: ProxyManager;
+  private readonly rateLimiter: RateLimiter;
 
   constructor(db: D1Database, env: CISEPackBuilderEnv) {
     this.db = db;
     this.env = env;
+    this.proxyManager = createProxyManagerFromEnv(env);
+
+    // Parse custom rate limits if provided
+    let customRateLimits: Partial<DomainRateLimits> | undefined;
+    if (env.CISE_RATE_LIMITS) {
+      try {
+        customRateLimits = JSON.parse(env.CISE_RATE_LIMITS);
+      } catch {
+        console.warn('[CISEPackBuilder] Invalid CISE_RATE_LIMITS JSON, using defaults');
+      }
+    }
+    this.rateLimiter = createRateLimiter(env.DB ?? null, customRateLimits);
+  }
+
+  /**
+   * Gets the proxy manager instance for external use.
+   */
+  getProxyManager(): ProxyManager {
+    return this.proxyManager;
+  }
+
+  /**
+   * Gets the rate limiter instance for external use.
+   */
+  getRateLimiter(): RateLimiter {
+    return this.rateLimiter;
   }
 
   async build(
@@ -840,6 +883,88 @@ export class CISEPackBuilderService {
   }
 
   private async scrapeOneSource(
+    request: CISEPackBuildRequest,
+    sourceType: CISEScrapeSource
+  ): Promise<Array<CISESource | Omit<CISESource, 'id'>>> {
+    // Get proxy for this source type (domain-specific assignment)
+    const proxy = this.proxyManager.getProxy(sourceType);
+    const proxyInfo = proxy
+      ? { host: proxy.host, port: proxy.port }
+      : null;
+
+    // Wait for rate limit slot before scraping
+    await this.rateLimiter.waitForSlot(sourceType);
+
+    const startTime = Date.now();
+    let success = false;
+
+    try {
+      const result = await this.scrapeWithRetry(request, sourceType, proxy);
+      success = true;
+      return result;
+    } finally {
+      const latency = Date.now() - startTime;
+
+      // Record rate limit
+      await this.rateLimiter.recordRequest(sourceType);
+
+      // Update proxy health
+      if (proxy) {
+        if (success) {
+          this.proxyManager.markSuccess(proxy, latency);
+        } else {
+          this.proxyManager.markFailed(proxy, latency);
+        }
+      }
+
+      if (proxyInfo) {
+        console.log(
+          `[CISEPackBuilder] ${sourceType} scrape ${success ? 'succeeded' : 'failed'} ` +
+          `via proxy ${proxyInfo.host}:${proxyInfo.port} in ${latency}ms`
+        );
+      }
+    }
+  }
+
+  /**
+   * Attempts to scrape with retry on different proxy if initial attempt fails.
+   */
+  private async scrapeWithRetry(
+    request: CISEPackBuildRequest,
+    sourceType: CISEScrapeSource,
+    proxy: ProxyConfig | null,
+    attempt = 1
+  ): Promise<Array<CISESource | Omit<CISESource, 'id'>>> {
+    const maxRetries = 2;
+
+    try {
+      return await this.executeScrape(request, sourceType);
+    } catch (error) {
+      // Mark proxy as failed if we were using one
+      if (proxy) {
+        this.proxyManager.markFailed(proxy);
+      }
+
+      // Retry with a different proxy if available
+      if (attempt < maxRetries && this.proxyManager.hasProxies()) {
+        const newProxy = this.proxyManager.getProxy(sourceType);
+        if (newProxy && (!proxy || newProxy.host !== proxy.host || newProxy.port !== proxy.port)) {
+          console.warn(
+            `[CISEPackBuilder] Retrying ${sourceType} scrape with different proxy ` +
+            `(attempt ${attempt + 1}/${maxRetries})`
+          );
+          return this.scrapeWithRetry(request, sourceType, newProxy, attempt + 1);
+        }
+      }
+
+      throw error;
+    }
+  }
+
+  /**
+   * Executes the actual scraping for a source type.
+   */
+  private async executeScrape(
     request: CISEPackBuildRequest,
     sourceType: CISEScrapeSource
   ): Promise<Array<CISESource | Omit<CISESource, 'id'>>> {

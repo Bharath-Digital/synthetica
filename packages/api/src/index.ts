@@ -18,6 +18,8 @@ import shadowRoutes from './routes/shadow.js';
 import assetsRoutes from './routes/assets.js';
 import demographicsRoutes from './routes/demographics.js';
 import personasRoutes from './routes/personas.js';
+import predictionsRoutes from './routes/predictions.js';
+import adReceptionRoutes from './routes/ad-reception.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -34,6 +36,7 @@ app.use('*', cors({
     'http://localhost:3000',
     'https://synthetica.bharathdigital.com',
     'https://synthetica.pages.dev',
+    'https://synthetica-dashboard.pages.dev',
   ],
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization'],
@@ -56,6 +59,8 @@ app.use('/api/v1/shadow/*', authMiddleware);
 app.use('/api/v1/assets/*', authMiddleware);
 app.use('/api/v1/demographics/*', authMiddleware);
 app.use('/api/v1/personas/*', authMiddleware);
+app.use('/api/v1/predictions/*', authMiddleware);
+app.use('/api/v1/ad-reception/*', authMiddleware);
 
 // Mount routes
 app.route('/api/v1/brands', brandsRoutes);
@@ -65,6 +70,8 @@ app.route('/api/v1/shadow', shadowRoutes);
 app.route('/api/v1/assets', assetsRoutes);
 app.route('/api/v1/demographics', demographicsRoutes);
 app.route('/api/v1/personas', personasRoutes);
+app.route('/api/v1/predictions', predictionsRoutes);
+app.route('/api/v1/ad-reception', adReceptionRoutes);
 
 // 404 handler
 app.notFound((c) => {
