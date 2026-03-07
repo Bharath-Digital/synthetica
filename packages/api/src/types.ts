@@ -17,6 +17,13 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   OPENAI_API_KEY?: string;
   API_VERSION: string;
+
+  // CISE scraper API keys
+  YOUTUBE_API_KEY?: string;
+  META_ACCESS_TOKEN?: string;
+  META_AD_LIBRARY_TOKEN?: string;
+  GOOGLE_API_KEY?: string;
+  LLM_PROVIDER?: string;
 }
 
 export interface Variables {

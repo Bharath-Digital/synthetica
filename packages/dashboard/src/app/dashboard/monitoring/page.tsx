@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { getSystemHealth, type SystemHealthResponse } from '@/lib/api';
 
 // Types
 interface ServiceStatus {
@@ -90,46 +91,121 @@ const mockShadowStats: ShadowStats = {
   lastCalibration: new Date(Date.now() - 86400000).toISOString(),
 };
 
+// ============================================================================
+// DATA FETCHING HOOK
+// ============================================================================
+
+interface MonitoringData {
+  apiHealth: 'healthy' | 'degraded' | 'down';
+  services: ServiceStatus[];
+  lastHealthCheck: Date;
+  isLoading: boolean;
+  isRefreshing: boolean;
+  isUsingMockData: boolean;
+}
+
+function useMonitoringData(): MonitoringData {
+  const [data, setData] = useState<MonitoringData>({
+    apiHealth: 'healthy',
+    services: mockServices,
+    lastHealthCheck: new Date(),
+    isLoading: true,
+    isRefreshing: false,
+    isUsingMockData: true,
+  });
+  const isFirstFetch = useRef(true);
+
+  const fetchHealthData = useCallback(async () => {
+    // Show refreshing state for subsequent fetches
+    if (!isFirstFetch.current) {
+      setData((prev) => ({ ...prev, isRefreshing: true }));
+    }
+
+    try {
+      const response = await getSystemHealth();
+
+      if (response.success && response.data) {
+        const healthData = response.data;
+
+        // Map API health checks to service statuses
+        const updatedServices: ServiceStatus[] = mockServices.map((service) => {
+          // Try to find matching check from API response
+          const checkKey = Object.keys(healthData.checks || {}).find(
+            (key) => key.toLowerCase().includes(service.name.toLowerCase().split(' ')[0])
+          );
+
+          return {
+            ...service,
+            status: checkKey
+              ? (healthData.checks[checkKey] as ServiceStatus['status'])
+              : service.status,
+            lastCheck: healthData.timestamp || new Date().toISOString(),
+            // Simulate latency variance for visual feedback
+            latency: Math.max(10, (service.latency || 50) + Math.floor(Math.random() * 20) - 10),
+          };
+        });
+
+        setData({
+          apiHealth: healthData.status,
+          services: updatedServices,
+          lastHealthCheck: new Date(),
+          isLoading: false,
+          isRefreshing: false,
+          isUsingMockData: false,
+        });
+      } else {
+        // API call failed - use mock data
+        console.warn('Health API unavailable, using mock data');
+        setData((prev) => ({
+          ...prev,
+          isLoading: false,
+          isRefreshing: false,
+          isUsingMockData: true,
+          lastHealthCheck: new Date(),
+        }));
+      }
+    } catch {
+      // Network error - fall back to mock data
+      console.warn('Health API unavailable, using mock data');
+      setData((prev) => ({
+        ...prev,
+        apiHealth: 'down',
+        isLoading: false,
+        isRefreshing: false,
+        isUsingMockData: true,
+        lastHealthCheck: new Date(),
+      }));
+    }
+
+    isFirstFetch.current = false;
+  }, []);
+
+  useEffect(() => {
+    fetchHealthData();
+
+    // Poll every 30 seconds
+    const interval = setInterval(fetchHealthData, 30000);
+    return () => clearInterval(interval);
+  }, [fetchHealthData]);
+
+  return data;
+}
+
 export default function MonitoringPage() {
-  const [apiHealth, setApiHealth] = useState<'healthy' | 'degraded' | 'down'>('healthy');
-  const [services, setServices] = useState<ServiceStatus[]>(mockServices);
+  const {
+    apiHealth,
+    services,
+    lastHealthCheck,
+    isLoading,
+    isRefreshing,
+    isUsingMockData,
+  } = useMonitoringData();
+
   const [requestData] = useState(generateRequestData);
   const [ciseJobs] = useState<CISEJob[]>(mockCISEJobs);
   const [slowRequests] = useState<SlowRequest[]>(mockSlowRequests);
   const [llmUsage] = useState<LLMUsage[]>(mockLLMUsage);
   const [shadowStats] = useState<ShadowStats>(mockShadowStats);
-  const [lastHealthCheck, setLastHealthCheck] = useState<Date>(new Date());
-
-  const checkHealth = useCallback(async () => {
-    try {
-      const response = await fetch('/api/v1/health', {
-        method: 'GET',
-        cache: 'no-store',
-      });
-      if (response.ok) {
-        setApiHealth('healthy');
-      } else if (response.status >= 500) {
-        setApiHealth('down');
-      } else {
-        setApiHealth('degraded');
-      }
-    } catch {
-      setApiHealth('down');
-    }
-    setLastHealthCheck(new Date());
-
-    setServices(prev => prev.map(s => ({
-      ...s,
-      latency: Math.max(10, (s.latency || 50) + Math.floor(Math.random() * 20) - 10),
-      lastCheck: new Date().toISOString(),
-    })));
-  }, []);
-
-  useEffect(() => {
-    checkHealth();
-    const interval = setInterval(checkHealth, 30000);
-    return () => clearInterval(interval);
-  }, [checkHealth]);
 
   const formatDuration = (ms: number) => {
     if (ms < 1000) return `${ms}ms`;
@@ -143,14 +219,54 @@ export default function MonitoringPage() {
   const maxRequests = Math.max(...requestData.map(d => d.requests));
   const totalCost = llmUsage.reduce((sum, u) => sum + u.estimatedCost, 0);
 
+  // Loading skeleton
+  if (isLoading) {
+    return (
+      <div className="space-y-8 animate-pulse">
+        {/* Header skeleton */}
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="h-9 w-64 bg-[color:var(--color-surface-2)] rounded-lg" />
+            <div className="h-5 w-48 bg-[color:var(--color-surface-2)] rounded mt-2" />
+          </div>
+          <div className="h-10 w-32 bg-[color:var(--color-surface-2)] rounded-full" />
+        </div>
+
+        {/* Service grid skeleton */}
+        <div>
+          <div className="h-7 w-32 bg-[color:var(--color-surface-2)] rounded mb-4" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[...Array(7)].map((_, i) => (
+              <div
+                key={i}
+                className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-4 h-16"
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Charts skeleton */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6 h-64" />
+          <div className="bg-[color:var(--color-surface-1)] border border-[color:var(--color-border-subtle)] rounded-xl p-6 h-64" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-display font-semibold text-gradient">System Monitoring</h1>
-          <p className="text-[color:var(--color-text-secondary)] mt-2">
+          <p className="text-[color:var(--color-text-secondary)] mt-2 flex items-center gap-2">
             Real-time health status and performance metrics
+            {isUsingMockData && (
+              <span className="px-2 py-0.5 text-xs bg-[color:var(--color-warning-subtle)] text-[color:var(--color-warning)] rounded">
+                Demo Mode
+              </span>
+            )}
           </p>
         </div>
         <div className="text-right">
@@ -165,6 +281,12 @@ export default function MonitoringPage() {
               'bg-[color:var(--color-error)]'
             } animate-pulse`} />
             <span className="font-medium">API {apiHealth === 'healthy' ? 'Healthy' : apiHealth === 'degraded' ? 'Degraded' : 'Down'}</span>
+            {isRefreshing && (
+              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+              </svg>
+            )}
           </div>
           <p className="text-[color:var(--color-text-muted)] text-xs mt-1">
             Last check: {lastHealthCheck.toLocaleTimeString()}

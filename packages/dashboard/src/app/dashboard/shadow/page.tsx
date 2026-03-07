@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   connectShadowAccount,
   getShadowCampaigns,
@@ -46,15 +46,11 @@ interface SelfCompetitionAlert {
 
 interface ShadowPageData {
   campaigns: ShadowCampaignData[];
+  predictions: ShadowPrediction[];
   isLoading: boolean;
   isUsingMockData: boolean;
+  error: string | null;
   refetch: () => Promise<void>;
-}
-
-interface ShadowConnectInput {
-  brandId: string;
-  adAccountId: string;
-  accessToken: string;
 }
 
 // ============================================================================
@@ -181,11 +177,136 @@ const MOCK_SELF_COMPETITION_ALERTS: SelfCompetitionAlert[] = [
 ];
 
 // ============================================================================
+// DATA FETCHING HOOK
+// ============================================================================
+
+function useShadowData(): ShadowPageData {
+  const [data, setData] = useState<ShadowPageData>({
+    campaigns: MOCK_SHADOW_CAMPAIGNS,
+    predictions: MOCK_SHADOW_PREDICTIONS,
+    isLoading: true,
+    isUsingMockData: true,
+    error: null,
+    refetch: async () => {},
+  });
+
+  const fetchData = useCallback(async () => {
+    setData(prev => ({ ...prev, isLoading: true, error: null }));
+
+    try {
+      const response = await getShadowCampaigns();
+
+      if (response.success && response.data) {
+        // Normalize response - API may return array or { campaigns: [...] }
+        const campaigns = Array.isArray(response.data)
+          ? response.data
+          : (response.data as { campaigns: ShadowCampaignData[] }).campaigns || [];
+
+        if (campaigns.length > 0) {
+          setData(prev => ({
+            ...prev,
+            campaigns,
+            isLoading: false,
+            isUsingMockData: false,
+            error: null,
+          }));
+          return;
+        }
+      }
+
+      // API call succeeded but no data - use mock
+      setData(prev => ({
+        ...prev,
+        isLoading: false,
+        isUsingMockData: true,
+        error: null,
+      }));
+    } catch {
+      // Network error - fall back to mock data
+      console.warn('Shadow API unavailable, using mock data');
+      setData(prev => ({
+        ...prev,
+        isLoading: false,
+        isUsingMockData: true,
+        error: null,
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  return {
+    ...data,
+    refetch: fetchData,
+  };
+}
+
+// ============================================================================
 // COMPONENTS
 // ============================================================================
 
-function CampaignImport() {
+function CampaignImport({
+  onImportComplete,
+}: {
+  onImportComplete: () => void;
+}) {
   const [isDragActive, setIsDragActive] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadResult, setUploadResult] = useState<{
+    success: boolean;
+    summary?: ShadowImportSummary;
+    error?: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileUpload = async (file: File) => {
+    setIsUploading(true);
+    setUploadResult(null);
+
+    try {
+      // Using a placeholder brandId - in production this would come from context/props
+      const response = await importShadowCampaigns(file, 'default-brand');
+
+      if (response.success && response.data) {
+        setUploadResult({
+          success: true,
+          summary: response.data,
+        });
+        onImportComplete();
+      } else {
+        setUploadResult({
+          success: false,
+          error: !response.success ? response.error : 'Import failed',
+        });
+      }
+    } catch {
+      setUploadResult({
+        success: false,
+        error: 'Network error during upload',
+      });
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragActive(false);
+
+    const file = e.dataTransfer.files[0];
+    if (file && (file.name.endsWith('.csv') || file.name.endsWith('.xlsx'))) {
+      handleFileUpload(file);
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleFileUpload(file);
+    }
+  };
 
   return (
     <div className="surface p-6">
@@ -201,24 +322,74 @@ function CampaignImport() {
         </div>
       </div>
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv,.xlsx"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
       <div
         className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
           isDragActive ? 'border-[var(--color-primary)] bg-[var(--color-primary-subtle)]' : 'border-[var(--color-border)] hover:border-[var(--color-border-emphasis)]'
-        }`}
+        } ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}
         onDragEnter={() => setIsDragActive(true)}
         onDragLeave={() => setIsDragActive(false)}
         onDragOver={(e) => e.preventDefault()}
-        onDrop={() => setIsDragActive(false)}
+        onDrop={handleDrop}
       >
-        <svg className="w-12 h-12 mx-auto text-[var(--color-text-muted)] mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-        </svg>
-        <p className="text-[var(--color-text-secondary)] mb-2">Drop your CSV or paste campaign data</p>
-        <p className="text-[var(--color-text-muted)] text-sm mb-4">Supports Meta Ads Manager export format</p>
-        <button className="btn btn-secondary">
-          Browse Files
-        </button>
+        {isUploading ? (
+          <>
+            <div className="animate-spin w-12 h-12 border-2 border-[var(--color-primary)] border-t-transparent rounded-full mx-auto mb-3" />
+            <p className="text-[var(--color-text-secondary)]">Uploading and processing...</p>
+          </>
+        ) : (
+          <>
+            <svg className="w-12 h-12 mx-auto text-[var(--color-text-muted)] mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <p className="text-[var(--color-text-secondary)] mb-2">Drop your CSV or paste campaign data</p>
+            <p className="text-[var(--color-text-muted)] text-sm mb-4">Supports Meta Ads Manager export format</p>
+            <button
+              className="btn btn-secondary"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Browse Files
+            </button>
+          </>
+        )}
       </div>
+
+      {/* Upload Result Feedback */}
+      {uploadResult && (
+        <div
+          className={`mt-4 p-3 rounded-lg text-sm ${
+            uploadResult.success
+              ? 'bg-[var(--color-success-subtle)] text-[var(--color-success)]'
+              : 'bg-[var(--color-error-subtle)] text-[var(--color-error)]'
+          }`}
+        >
+          {uploadResult.success && uploadResult.summary ? (
+            <div className="flex items-center gap-2">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>
+                Imported {uploadResult.summary.imported} of {uploadResult.summary.total} campaigns
+                {uploadResult.summary.skipped > 0 && ` (${uploadResult.summary.skipped} skipped)`}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>{uploadResult.error}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="mt-4 flex items-center gap-4 text-xs text-[var(--color-text-muted)]">
         <span className="flex items-center gap-1">
@@ -544,11 +715,273 @@ function SelfCompetitionAlerts({ alerts }: { alerts: SelfCompetitionAlert[] }) {
   );
 }
 
+function ConnectAccountModal({
+  isOpen,
+  onClose,
+  onSuccess,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [formData, setFormData] = useState({
+    brandId: '',
+    adAccountId: '',
+    accessToken: '',
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError(null);
+
+    try {
+      const response = await connectShadowAccount(formData);
+
+      if (response.success) {
+        onSuccess();
+        onClose();
+        setFormData({ brandId: '', adAccountId: '', accessToken: '' });
+      } else {
+        setError(response.error || 'Failed to connect account');
+      }
+    } catch {
+      setError('Network error. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        onClick={onClose}
+      />
+
+      {/* Modal */}
+      <div className="relative surface p-6 w-full max-w-md mx-4 rounded-xl shadow-2xl">
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[var(--color-primary-subtle)] flex items-center justify-center">
+              <svg className="w-5 h-5 text-[var(--color-primary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+              </svg>
+            </div>
+            <div>
+              <h2 className="font-display font-bold">Connect Meta Account</h2>
+              <p className="text-sm text-[var(--color-text-muted)]">Link your ad account for shadow analysis</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-[var(--color-surface-2)] rounded-lg transition-colors"
+          >
+            <svg className="w-5 h-5 text-[var(--color-text-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1">
+              Brand ID
+            </label>
+            <input
+              type="text"
+              value={formData.brandId}
+              onChange={(e) => setFormData(prev => ({ ...prev, brandId: e.target.value }))}
+              placeholder="your-brand-id"
+              className="input w-full"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1">
+              Ad Account ID
+            </label>
+            <input
+              type="text"
+              value={formData.adAccountId}
+              onChange={(e) => setFormData(prev => ({ ...prev, adAccountId: e.target.value }))}
+              placeholder="act_123456789"
+              className="input w-full"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1">
+              Access Token
+            </label>
+            <input
+              type="password"
+              value={formData.accessToken}
+              onChange={(e) => setFormData(prev => ({ ...prev, accessToken: e.target.value }))}
+              placeholder="Your Meta access token"
+              className="input w-full"
+              required
+            />
+            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+              Generate from Meta Business Suite
+            </p>
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-lg bg-[var(--color-error-subtle)] text-[var(--color-error)] text-sm">
+              {error}
+            </div>
+          )}
+
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn btn-secondary flex-1"
+              disabled={isSubmitting}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary flex-1"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? (
+                <span className="flex items-center gap-2">
+                  <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
+                  Connecting...
+                </span>
+              ) : (
+                'Connect Account'
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function LoadingSkeleton() {
+  return (
+    <div className="min-h-screen p-6">
+      {/* Header Skeleton */}
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <div className="h-8 w-48 bg-[var(--color-surface-2)] rounded animate-pulse" />
+          <div className="h-4 w-72 bg-[var(--color-surface-2)] rounded animate-pulse mt-2" />
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-28 bg-[var(--color-surface-2)] rounded animate-pulse" />
+          <div className="h-10 w-44 bg-[var(--color-surface-2)] rounded animate-pulse" />
+        </div>
+      </div>
+
+      {/* Main Grid Skeleton */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        <div className="xl:col-span-8 space-y-6">
+          {/* Campaign Import Skeleton */}
+          <div className="surface p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-lg bg-[var(--color-surface-2)] animate-pulse" />
+              <div>
+                <div className="h-5 w-32 bg-[var(--color-surface-2)] rounded animate-pulse" />
+                <div className="h-3 w-48 bg-[var(--color-surface-2)] rounded animate-pulse mt-1" />
+              </div>
+            </div>
+            <div className="h-48 bg-[var(--color-surface-2)] rounded-lg animate-pulse" />
+          </div>
+
+          {/* Predictions Table Skeleton */}
+          <div className="surface p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-lg bg-[var(--color-surface-2)] animate-pulse" />
+              <div>
+                <div className="h-5 w-40 bg-[var(--color-surface-2)] rounded animate-pulse" />
+                <div className="h-3 w-56 bg-[var(--color-surface-2)] rounded animate-pulse mt-1" />
+              </div>
+            </div>
+            <div className="space-y-3">
+              {[...Array(4)].map((_, i) => (
+                <div key={i} className="h-12 bg-[var(--color-surface-2)] rounded animate-pulse" />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="xl:col-span-4 space-y-6">
+          {/* Accuracy Report Skeleton */}
+          <div className="surface p-6">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="w-10 h-10 rounded-lg bg-[var(--color-surface-2)] animate-pulse" />
+              <div>
+                <div className="h-5 w-32 bg-[var(--color-surface-2)] rounded animate-pulse" />
+                <div className="h-3 w-40 bg-[var(--color-surface-2)] rounded animate-pulse mt-1" />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-20 bg-[var(--color-surface-2)] rounded animate-pulse" />
+              ))}
+            </div>
+          </div>
+
+          {/* Calibration Skeleton */}
+          <div className="surface p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-lg bg-[var(--color-surface-2)] animate-pulse" />
+              <div>
+                <div className="h-5 w-36 bg-[var(--color-surface-2)] rounded animate-pulse" />
+                <div className="h-3 w-52 bg-[var(--color-surface-2)] rounded animate-pulse mt-1" />
+              </div>
+            </div>
+            <div className="space-y-3">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-16 bg-[var(--color-surface-2)] rounded animate-pulse" />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================================
 // MAIN PAGE
 // ============================================================================
 
 export default function ShadowPage() {
+  const { campaigns, predictions, isLoading, isUsingMockData, refetch } = useShadowData();
+  const [showConnectModal, setShowConnectModal] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const handleSync = async () => {
+    setIsSyncing(true);
+    await refetch();
+    setIsSyncing(false);
+  };
+
+  const handleConnectSuccess = () => {
+    refetch();
+  };
+
+  const handleImportComplete = () => {
+    refetch();
+  };
+
+  if (isLoading) {
+    return <LoadingSkeleton />;
+  }
+
   return (
     <div className="min-h-screen p-6">
       {/* Header */}
@@ -557,18 +990,34 @@ export default function ShadowPage() {
           <h1 className="font-display text-2xl font-medium tracking-tight text-gradient">
             Shadow Mode
           </h1>
-          <p className="text-[var(--color-text-muted)] mt-1">
+          <p className="text-[var(--color-text-muted)] mt-1 flex items-center gap-2">
             Analyze historical campaigns and calibrate prediction accuracy
+            {isUsingMockData && (
+              <span className="px-2 py-0.5 text-xs bg-[var(--color-warning-subtle)] text-[var(--color-warning)] rounded">
+                Demo Mode
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <button className="btn btn-secondary">
-            <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            Sync Now
+          <button
+            className="btn btn-secondary"
+            onClick={handleSync}
+            disabled={isSyncing}
+          >
+            {isSyncing ? (
+              <div className="animate-spin w-4 h-4 border-2 border-current border-t-transparent rounded-full mr-2" />
+            ) : (
+              <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            )}
+            {isSyncing ? 'Syncing...' : 'Sync Now'}
           </button>
-          <button className="btn btn-primary">
+          <button
+            className="btn btn-primary"
+            onClick={() => setShowConnectModal(true)}
+          >
             <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
             </svg>
@@ -581,8 +1030,8 @@ export default function ShadowPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Left Column - Import + Predictions */}
         <div className="xl:col-span-8 space-y-6">
-          <CampaignImport />
-          <ShadowPredictionsTable predictions={MOCK_SHADOW_PREDICTIONS} />
+          <CampaignImport onImportComplete={handleImportComplete} />
+          <ShadowPredictionsTable predictions={predictions} />
         </div>
 
         {/* Right Column - Metrics + Alerts */}
@@ -592,6 +1041,13 @@ export default function ShadowPage() {
           <SelfCompetitionAlerts alerts={MOCK_SELF_COMPETITION_ALERTS} />
         </div>
       </div>
+
+      {/* Connect Account Modal */}
+      <ConnectAccountModal
+        isOpen={showConnectModal}
+        onClose={() => setShowConnectModal(false)}
+        onSuccess={handleConnectSuccess}
+      />
     </div>
   );
 }

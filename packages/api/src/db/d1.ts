@@ -393,6 +393,50 @@ export async function getCISEPackById(
   return mapCISEPackRow(result);
 }
 
+export async function getCISEPacksByOrgId(
+  db: D1Database,
+  orgId: string,
+  options?: {
+    page?: number;
+    pageSize?: number;
+    status?: CISEPackStatus;
+  }
+): Promise<{ packs: CISEPackRecord[]; total: number }> {
+  const page = Math.max(1, options?.page ?? 1);
+  const pageSize = Math.max(1, Math.min(100, options?.pageSize ?? 20));
+  const offset = (page - 1) * pageSize;
+
+  const conditions: string[] = ['org_id = ?'];
+  const values: D1BindValue[] = [orgId];
+
+  if (options?.status) {
+    conditions.push('status = ?');
+    values.push(options.status);
+  }
+
+  const whereClause = conditions.join(' AND ');
+
+  const countResult = await db
+    .prepare(`SELECT COUNT(*) as count FROM cise_packs WHERE ${whereClause}`)
+    .bind(...values)
+    .first<{ count: number }>();
+
+  const results = await db
+    .prepare(
+      `SELECT * FROM cise_packs
+       WHERE ${whereClause}
+       ORDER BY created_at DESC
+       LIMIT ? OFFSET ?`
+    )
+    .bind(...values, pageSize, offset)
+    .all<CISEPackRow>();
+
+  return {
+    packs: results.results.map(mapCISEPackRow),
+    total: countResult?.count ?? 0,
+  };
+}
+
 export async function getLatestCISEPackByCategoryGeo(
   db: D1Database,
   orgId: string,

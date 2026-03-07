@@ -3,43 +3,58 @@ import type { HonoEnv } from '../types.js';
 import type {
   ApiResponse,
   PaginatedResponse,
-  CISEPack,
   CISESource,
   CISEExtraction,
-  BuildCISEPackInput,
 } from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
+import { CISEPackBuilderService, normalizeCISEScrapeSources } from '../services/cise/pack-builder.js';
+import {
+  getCISEPackById,
+  getCISEPacksByOrgId,
+  getLatestCISEPackByCategoryGeo,
+  createCISEPack,
+  listCISESources,
+  getCISEExtractionsBySourceId,
+  type CISEPackRecord,
+  type CISEPackStatus,
+} from '../db/d1.js';
+import { CISEJobQueue, type CISEJob } from '../services/cise/job-queue.js';
 
 const app = new Hono<HonoEnv>();
 
 // ============================================
-// Scraping
+// Scraping - Trigger pack build
 // ============================================
 
-interface ScrapeInput {
-  category: string;
-  geo: string;
-  platforms?: string[];
-  forceRefresh?: boolean;
+interface ScrapeRequestBody {
+  brandId: string;
+  brandName: string;
+  sourceTypes?: string[];
 }
 
-interface ScrapeResult {
-  jobId: string;
-  status: 'queued' | 'processing' | 'completed' | 'failed';
-  category: string;
-  geo: string;
-  platforms: string[];
-  estimatedTime: number;
-  createdAt: string;
-}
-
-// POST /cise/scrape - Trigger scraping for category+geo
-app.post('/scrape', async (c) => {
+// POST /api/v1/cise/scrape/:category/:geo - Trigger scraping + pack building
+app.post('/scrape/:category/:geo', async (c) => {
   const user = c.get('user');
+  const category = c.req.param('category');
+  const geo = c.req.param('geo');
 
-  let body: ScrapeInput;
+  if (!category || category.trim().length === 0) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Category parameter is required',
+    }, 400);
+  }
+
+  if (!geo || geo.trim().length === 0) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Geo parameter is required',
+    }, 400);
+  }
+
+  let body: ScrapeRequestBody;
   try {
-    body = await c.req.json<ScrapeInput>();
+    body = await c.req.json<ScrapeRequestBody>();
   } catch {
     return c.json<ApiResponse<never>>({
       success: false,
@@ -47,42 +62,86 @@ app.post('/scrape', async (c) => {
     }, 400);
   }
 
-  if (!body.category || typeof body.category !== 'string') {
+  if (!body.brandId || typeof body.brandId !== 'string') {
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Category is required',
+      error: 'brandId is required',
     }, 400);
   }
 
-  if (!body.geo || typeof body.geo !== 'string') {
+  if (!body.brandName || typeof body.brandName !== 'string') {
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Geo is required',
+      error: 'brandName is required',
     }, 400);
   }
 
   try {
-    const defaultPlatforms = ['amazon', 'flipkart', 'reddit', 'youtube'];
-    const platforms = body.platforms && Array.isArray(body.platforms)
-      ? body.platforms
-      : defaultPlatforms;
+    const db = c.env.SYNTHETICA_DB;
+    const packId = generateId();
+    const now = new Date().toISOString();
+    const sourceTypes = normalizeCISEScrapeSources(body.sourceTypes);
 
-    const result: ScrapeResult = {
-      jobId: generateId(),
+    // Create pack record in queued state
+    const packRecord: CISEPackRecord = {
+      id: packId,
+      orgId: user.orgId,
+      brandId: body.brandId,
+      category,
+      geo,
       status: 'queued',
-      category: body.category,
-      geo: body.geo,
-      platforms,
-      estimatedTime: platforms.length * 30, // ~30 seconds per platform
-      createdAt: new Date().toISOString(),
+      requestedSources: sourceTypes,
+      sourceCounts: {},
+      sourcesCount: 0,
+      packData: {
+        painPoints: [],
+        desires: [],
+        objections: [],
+        triggers: [],
+        languagePatterns: [],
+        competitors: [],
+      },
+      builtAt: null,
+      expiresAt: null,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      error: null,
     };
 
-    // TODO(synthetica-backlog): Dispatch to actual scrapers via queue
-    // await dispatchScrapeJob(c.env, result);
+    await createCISEPack(db, packRecord);
 
-    return c.json<ApiResponse<ScrapeResult>>({
+    // Trigger pack builder asynchronously via waitUntil
+    const builder = new CISEPackBuilderService(db, {
+      OPENAI_API_KEY: c.env.OPENAI_API_KEY,
+      ANTHROPIC_API_KEY: c.env.ANTHROPIC_API_KEY,
+      GOOGLE_API_KEY: c.env.GOOGLE_API_KEY,
+      LLM_PROVIDER: c.env.LLM_PROVIDER,
+      YOUTUBE_API_KEY: c.env.YOUTUBE_API_KEY,
+      META_ACCESS_TOKEN: c.env.META_ACCESS_TOKEN,
+      META_AD_LIBRARY_TOKEN: c.env.META_AD_LIBRARY_TOKEN,
+      SYNTHETICA_ASSETS: c.env.SYNTHETICA_ASSETS,
+    });
+
+    // Use waitUntil to run the build in the background
+    c.executionCtx.waitUntil(
+      builder.build({
+        packId,
+        brandName: body.brandName,
+        category,
+        geo,
+        sourceTypes,
+      }).catch((err) => {
+        console.error(`Pack build failed for ${packId}:`, err);
+      })
+    );
+
+    return c.json<ApiResponse<{ packId: string; status: CISEPackStatus }>>({
       success: true,
-      data: result,
+      data: {
+        packId,
+        status: 'queued',
+      },
     }, 201);
   } catch (error) {
     console.error('Error triggering scrape:', error);
@@ -97,119 +156,68 @@ app.post('/scrape', async (c) => {
 // CISE Packs
 // ============================================
 
-// GET /cise/packs/:category/:geo - Get latest Focus Group Pack
-app.get('/packs/:category/:geo', async (c) => {
+// GET /api/v1/cise/packs - List all packs for org
+app.get('/packs', async (c) => {
   const user = c.get('user');
-  const category = c.req.param('category');
-  const geo = c.req.param('geo');
+  const page = Math.max(1, parseInt(c.req.query('page') || '1', 10));
+  const pageSize = Math.min(
+    MAX_PAGE_SIZE,
+    Math.max(1, parseInt(c.req.query('pageSize') || String(DEFAULT_PAGE_SIZE), 10))
+  );
+  const status = c.req.query('status') as CISEPackStatus | undefined;
 
   try {
-    // TODO(synthetica-backlog): Fetch from D1 database
-    // const pack = await getCISEPackByCategoryGeo(c.env.SYNTHETICA_DB, category, geo);
+    const db = c.env.SYNTHETICA_DB;
+    const { packs, total } = await getCISEPacksByOrgId(db, user.orgId, {
+      page,
+      pageSize,
+      status,
+    });
 
-    // Mock pack response for now
-    const pack: CISEPack = {
-      id: generateId(),
-      category,
-      geo,
-      packData: {
-        painPoints: [
-          {
-            text: 'High prices compared to alternatives',
-            frequency: 45,
-            sentiment: -0.6,
-            sources: ['amazon_reviews', 'reddit'],
-          },
-          {
-            text: 'Delivery delays during peak seasons',
-            frequency: 32,
-            sentiment: -0.5,
-            sources: ['twitter', 'trustpilot'],
-          },
-          {
-            text: 'Lack of local language support',
-            frequency: 28,
-            sentiment: -0.4,
-            sources: ['playstore', 'forums'],
-          },
-        ],
-        desires: [
-          {
-            text: 'Quick and reliable delivery',
-            frequency: 67,
-            sentiment: 0.8,
-            sources: ['surveys', 'reviews'],
-          },
-          {
-            text: 'Value for money with good quality',
-            frequency: 58,
-            sentiment: 0.7,
-            sources: ['reddit', 'quora'],
-          },
-        ],
-        objections: [
-          {
-            text: 'Not sure if quality matches the price',
-            frequency: 38,
-            sentiment: -0.3,
-            sources: ['reviews', 'social'],
-          },
-          {
-            text: 'Prefer to see product in person before buying',
-            frequency: 25,
-            sentiment: -0.2,
-            sources: ['surveys'],
-          },
-        ],
-        triggers: [
-          {
-            text: 'Festival season offers',
-            frequency: 55,
-            sentiment: 0.6,
-            sources: ['social', 'search_trends'],
-          },
-          {
-            text: 'Recommendations from family/friends',
-            frequency: 48,
-            sentiment: 0.7,
-            sources: ['surveys'],
-          },
-        ],
-        languagePatterns: [
-          {
-            pattern: 'paisa vasool',
-            examples: ['Completely paisa vasool product!', 'Is it paisa vasool?'],
-            context: 'Value assessment',
-          },
-          {
-            pattern: 'accha hai',
-            examples: ['Product accha hai, recommend karunga', 'Quality accha hai'],
-            context: 'General approval',
-          },
-        ],
-        competitors: [
-          {
-            name: 'Competitor A',
-            sentiment: 0.3,
-            mentions: 120,
-            strengths: ['Brand trust', 'Wide availability'],
-            weaknesses: ['Higher pricing', 'Slow innovation'],
-          },
-          {
-            name: 'Competitor B',
-            sentiment: 0.5,
-            mentions: 85,
-            strengths: ['Modern design', 'Good customer service'],
-            weaknesses: ['Limited distribution', 'New entrant'],
-          },
-        ],
+    const totalPages = Math.ceil(total / pageSize);
+
+    return c.json<PaginatedResponse<CISEPackRecord>>({
+      success: true,
+      data: packs,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages,
       },
-      sourcesCount: 1250,
-      builtAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    };
+    });
+  } catch (error) {
+    console.error('Error fetching CISE packs:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch CISE packs',
+    }, 500);
+  }
+});
 
-    return c.json<ApiResponse<CISEPack>>({
+// GET /api/v1/cise/packs/:id - Get pack by ID
+app.get('/packs/:id', async (c) => {
+  const packId = c.req.param('id');
+
+  if (!packId || packId.trim().length === 0) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Pack ID is required',
+    }, 400);
+  }
+
+  try {
+    const db = c.env.SYNTHETICA_DB;
+    const pack = await getCISEPackById(db, packId);
+
+    if (!pack) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'CISE pack not found',
+      }, 404);
+    }
+
+    return c.json<ApiResponse<CISEPackRecord>>({
       success: true,
       data: pack,
     });
@@ -222,13 +230,54 @@ app.get('/packs/:category/:geo', async (c) => {
   }
 });
 
-// POST /cise/packs/build - Trigger pack building from scraped sources
-app.post('/packs/build', async (c) => {
+// GET /api/v1/cise/packs/:category/:geo - Get latest pack by category/geo
+app.get('/packs/:category/:geo', async (c) => {
+  const user = c.get('user');
+  const category = c.req.param('category');
+  const geo = c.req.param('geo');
+
+  try {
+    const db = c.env.SYNTHETICA_DB;
+    const pack = await getLatestCISEPackByCategoryGeo(db, user.orgId, category, geo);
+
+    if (!pack) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'No CISE pack found for this category and geo',
+      }, 404);
+    }
+
+    return c.json<ApiResponse<CISEPackRecord>>({
+      success: true,
+      data: pack,
+    });
+  } catch (error) {
+    console.error('Error fetching CISE pack:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch CISE pack',
+    }, 500);
+  }
+});
+
+// ============================================
+// Jobs
+// ============================================
+
+interface CreateJobBody {
+  category: string;
+  geo: string;
+  platforms?: string[];
+  webhookUrl?: string;
+}
+
+// POST /api/v1/cise/jobs - Create a scrape job
+app.post('/jobs', async (c) => {
   const user = c.get('user');
 
-  let body: BuildCISEPackInput;
+  let body: CreateJobBody;
   try {
-    body = await c.req.json<BuildCISEPackInput>();
+    body = await c.req.json<CreateJobBody>();
   } catch {
     return c.json<ApiResponse<never>>({
       success: false,
@@ -239,41 +288,123 @@ app.post('/packs/build', async (c) => {
   if (!body.category || typeof body.category !== 'string') {
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Category is required',
+      error: 'category is required',
     }, 400);
   }
 
   if (!body.geo || typeof body.geo !== 'string') {
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Geo is required',
+      error: 'geo is required',
+    }, 400);
+  }
+
+  // Validate platforms if provided
+  if (body.platforms !== undefined && !Array.isArray(body.platforms)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'platforms must be an array',
+    }, 400);
+  }
+
+  // Validate webhookUrl if provided
+  if (body.webhookUrl !== undefined && typeof body.webhookUrl !== 'string') {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'webhookUrl must be a string',
     }, 400);
   }
 
   try {
-    // TODO(synthetica-backlog): Use pack-builder service
-    // const packBuilder = new PackBuilder(c.env);
-    // const pack = await packBuilder.build(body.category, body.geo, body.forceRefresh);
+    const db = c.env.SYNTHETICA_DB;
+    const jobQueue = new CISEJobQueue(db);
 
-    const buildJob = {
-      jobId: generateId(),
-      status: 'queued' as const,
+    const job = await jobQueue.createJob({
+      orgId: user.orgId,
       category: body.category,
       geo: body.geo,
-      forceRefresh: body.forceRefresh ?? false,
-      estimatedTime: 120, // ~2 minutes
-      createdAt: new Date().toISOString(),
-    };
+      platforms: body.platforms,
+      webhookUrl: body.webhookUrl,
+    });
 
-    return c.json<ApiResponse<typeof buildJob>>({
+    return c.json<ApiResponse<CISEJob>>({
       success: true,
-      data: buildJob,
+      data: job,
     }, 201);
   } catch (error) {
-    console.error('Error building CISE pack:', error);
+    console.error('Error creating job:', error);
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Failed to trigger pack building',
+      error: 'Failed to create job',
+    }, 500);
+  }
+});
+
+// GET /api/v1/cise/jobs/:id - Get job status
+app.get('/jobs/:id', async (c) => {
+  const user = c.get('user');
+  const jobId = c.req.param('id');
+
+  if (!jobId || jobId.trim().length === 0) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Job ID is required',
+    }, 400);
+  }
+
+  try {
+    const db = c.env.SYNTHETICA_DB;
+    const jobQueue = new CISEJobQueue(db);
+    const job = await jobQueue.getJob(jobId, user.orgId);
+
+    if (!job) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Job not found',
+      }, 404);
+    }
+
+    return c.json<ApiResponse<CISEJob>>({
+      success: true,
+      data: job,
+    });
+  } catch (error) {
+    console.error('Error fetching job:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch job',
+    }, 500);
+  }
+});
+
+// GET /api/v1/cise/jobs - List jobs
+app.get('/jobs', async (c) => {
+  const user = c.get('user');
+  const status = c.req.query('status') as CISEJob['status'] | undefined;
+  const category = c.req.query('category');
+  const limit = Math.min(100, Math.max(1, parseInt(c.req.query('limit') || '20', 10)));
+  const offset = Math.max(0, parseInt(c.req.query('offset') || '0', 10));
+
+  try {
+    const db = c.env.SYNTHETICA_DB;
+    const jobQueue = new CISEJobQueue(db);
+    const { jobs, total } = await jobQueue.listJobs({
+      orgId: user.orgId,
+      status,
+      category,
+      limit,
+      offset,
+    });
+
+    return c.json<ApiResponse<{ jobs: CISEJob[]; total: number }>>({
+      success: true,
+      data: { jobs, total },
+    });
+  } catch (error) {
+    console.error('Error listing jobs:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to list jobs',
     }, 500);
   }
 });
@@ -282,11 +413,10 @@ app.post('/packs/build', async (c) => {
 // Sources
 // ============================================
 
-// GET /cise/sources - List scraped sources (paginated, filterable)
+// GET /api/v1/cise/sources - List scraped sources (paginated, filterable)
 app.get('/sources', async (c) => {
   const user = c.get('user');
 
-  // Query parameters
   const page = Math.max(1, parseInt(c.req.query('page') || '1', 10));
   const pageSize = Math.min(
     MAX_PAGE_SIZE,
@@ -294,59 +424,24 @@ app.get('/sources', async (c) => {
   );
   const category = c.req.query('category');
   const platform = c.req.query('platform');
-  const sourceType = c.req.query('sourceType');
+  const sourceType = c.req.query('sourceType') as CISESource['sourceType'] | undefined;
 
   try {
-    // TODO(synthetica-backlog): Fetch from D1 database with pagination
-    // const { sources, total } = await getCISESources(c.env.SYNTHETICA_DB, {
-    //   orgId: user.orgId,
-    //   category,
-    //   platform,
-    //   sourceType,
-    //   page,
-    //   pageSize,
-    // });
+    const db = c.env.SYNTHETICA_DB;
+    const { sources, total } = await listCISESources(db, {
+      orgId: user.orgId,
+      category,
+      platform,
+      sourceType,
+      page,
+      pageSize,
+    });
 
-    // Mock sources response
-    const mockSources: CISESource[] = [
-      {
-        id: generateId(),
-        category: category || 'consumer_electronics',
-        sourceType: 'review',
-        platform: 'amazon',
-        rawText: 'Great product, paisa vasool! Delivery was quick and packaging was good.',
-        url: 'https://amazon.in/review/1234',
-        scrapedAt: new Date().toISOString(),
-        language: 'hinglish',
-      },
-      {
-        id: generateId(),
-        category: category || 'consumer_electronics',
-        sourceType: 'forum',
-        platform: 'reddit',
-        rawText: 'Has anyone tried this brand? Looking for recommendations...',
-        url: 'https://reddit.com/r/india/comments/abc123',
-        scrapedAt: new Date().toISOString(),
-        language: 'en',
-      },
-      {
-        id: generateId(),
-        category: category || 'consumer_electronics',
-        sourceType: 'social',
-        platform: 'youtube',
-        rawText: 'Best unboxing video! Product quality is amazing but price could be better.',
-        url: 'https://youtube.com/watch?v=xyz789',
-        scrapedAt: new Date().toISOString(),
-        language: 'en',
-      },
-    ];
-
-    const total = 150; // Mock total
     const totalPages = Math.ceil(total / pageSize);
 
     return c.json<PaginatedResponse<CISESource>>({
       success: true,
-      data: mockSources,
+      data: sources,
       pagination: {
         page,
         pageSize,
@@ -367,61 +462,24 @@ app.get('/sources', async (c) => {
 // Extractions
 // ============================================
 
-// GET /cise/extractions/:sourceId - Get extractions for a source
+// GET /api/v1/cise/extractions/:sourceId - Get extractions for a source
 app.get('/extractions/:sourceId', async (c) => {
-  const user = c.get('user');
   const sourceId = c.req.param('sourceId');
 
-  try {
-    // TODO(synthetica-backlog): Fetch from D1 database
-    // const extractions = await getCISEExtractionsBySourceId(c.env.SYNTHETICA_DB, sourceId);
+  if (!sourceId || sourceId.trim().length === 0) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Source ID is required',
+    }, 400);
+  }
 
-    // Mock extractions response
-    const mockExtractions: CISEExtraction[] = [
-      {
-        id: generateId(),
-        sourceId,
-        extractionType: 'pain_point',
-        data: {
-          text: 'Price could be better',
-          sentiment: -0.3,
-          keywords: ['price', 'expensive'],
-        },
-        modelUsed: 'gpt-4o-mini',
-        confidence: 0.85,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: generateId(),
-        sourceId,
-        extractionType: 'desire',
-        data: {
-          text: 'Quick delivery',
-          sentiment: 0.8,
-          keywords: ['delivery', 'fast', 'quick'],
-        },
-        modelUsed: 'gpt-4o-mini',
-        confidence: 0.92,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: generateId(),
-        sourceId,
-        extractionType: 'language_pattern',
-        data: {
-          pattern: 'paisa vasool',
-          context: 'Value assessment',
-          examples: ['paisa vasool product'],
-        },
-        modelUsed: 'gpt-4o-mini',
-        confidence: 0.95,
-        createdAt: new Date().toISOString(),
-      },
-    ];
+  try {
+    const db = c.env.SYNTHETICA_DB;
+    const extractions = await getCISEExtractionsBySourceId(db, sourceId);
 
     return c.json<ApiResponse<CISEExtraction[]>>({
       success: true,
-      data: mockExtractions,
+      data: extractions,
     });
   } catch (error) {
     console.error('Error fetching extractions:', error);

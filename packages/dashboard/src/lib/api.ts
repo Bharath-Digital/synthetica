@@ -277,6 +277,10 @@ export async function getStrategyInsights(
 // CISE API
 // ============================================
 
+export async function getCISEPacks(): Promise<ApiResponse<CISEPack[]>> {
+  return fetchApi<CISEPack[]>('/api/v1/cise/packs');
+}
+
 export async function buildCISEPack(
   input: BuildCISEPackInput
 ): Promise<ApiResponse<CISEPack>> {
@@ -476,11 +480,16 @@ export async function uploadAsset(
 // Health API
 // ============================================
 
-export async function getHealth() {
-  return fetchApi<{
-    status: string;
-    version: string;
-    timestamp: string;
-    checks: Record<string, string>;
-  }>('/api/v1/health');
+export interface SystemHealthResponse {
+  status: 'healthy' | 'degraded' | 'down';
+  version: string;
+  timestamp: string;
+  checks: Record<string, 'healthy' | 'degraded' | 'down' | 'unknown'>;
 }
+
+export async function getSystemHealth(): Promise<ApiResponse<SystemHealthResponse>> {
+  return fetchApi<SystemHealthResponse>('/api/v1/health');
+}
+
+/** @deprecated Use getSystemHealth instead */
+export const getHealth = getSystemHealth;

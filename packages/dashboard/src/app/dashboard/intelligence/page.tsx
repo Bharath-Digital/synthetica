@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { SUPPORTED_CATEGORIES } from '@synthetica/shared';
-import type { CISEPackData, CISEInsight, LanguagePattern, CompetitorMention } from '@synthetica/shared';
+import type { CISEPack, CISEPackData, CISEInsight, LanguagePattern, CompetitorMention } from '@synthetica/shared';
+import { getCISEPacks, getCISEReport } from '@/lib/api';
 
 type TabKey = 'painPoints' | 'objections' | 'languagePatterns' | 'competitors' | 'formats';
 
@@ -74,6 +75,167 @@ const FORMAT_PREFERENCES = [
   { format: 'Reel', trust: 0.85, fatigue: 0.31 },
   { format: 'Collection', trust: 0.64, fatigue: 0.22 },
 ];
+
+// ============================================================================
+// DATA FETCHING HOOK
+// ============================================================================
+
+interface IntelligencePageData {
+  packs: CISEPack[];
+  selectedPack: CISEPack | null;
+  packData: CISEPackData;
+  status: {
+    sourcesScraped: number;
+    extractionsCompleted: number;
+    packFreshness: string;
+    lastUpdated: string;
+  };
+  report: {
+    keyInsights: string[];
+    recommendedAngles: Array<{ angle: string; description: string; confidence: number }>;
+  } | null;
+  isLoading: boolean;
+  isPackLoading: boolean;
+  isUsingMockData: boolean;
+  error: string | null;
+}
+
+function useIntelligenceData(selectedCategory: string): IntelligencePageData & {
+  fetchPackReport: (packId: string) => Promise<void>;
+} {
+  const [data, setData] = useState<IntelligencePageData>({
+    packs: [],
+    selectedPack: null,
+    packData: MOCK_PACK_DATA,
+    status: MOCK_STATUS,
+    report: null,
+    isLoading: true,
+    isPackLoading: false,
+    isUsingMockData: true,
+    error: null,
+  });
+
+  // Fetch packs list on mount
+  useEffect(() => {
+    async function fetchPacks() {
+      try {
+        const response = await getCISEPacks();
+
+        if (response.success && response.data && response.data.length > 0) {
+          // Find pack matching selected category
+          const matchingPack = response.data.find(
+            (pack) => pack.category === selectedCategory
+          ) || response.data[0];
+
+          setData((prev) => ({
+            ...prev,
+            packs: response.data!,
+            selectedPack: matchingPack,
+            packData: matchingPack.packData,
+            status: {
+              sourcesScraped: matchingPack.sourcesCount,
+              extractionsCompleted:
+                matchingPack.packData.painPoints.length +
+                matchingPack.packData.desires.length +
+                matchingPack.packData.objections.length +
+                matchingPack.packData.triggers.length,
+              packFreshness: getRelativeTime(matchingPack.builtAt),
+              lastUpdated: matchingPack.builtAt,
+            },
+            isLoading: false,
+            isUsingMockData: false,
+          }));
+        } else {
+          // API returned empty or failed - use mock data
+          setData((prev) => ({
+            ...prev,
+            isLoading: false,
+            isUsingMockData: true,
+          }));
+        }
+      } catch {
+        console.warn('CISE API unavailable, using mock data');
+        setData((prev) => ({
+          ...prev,
+          isLoading: false,
+          isUsingMockData: true,
+          error: null, // Don't show error, just use mock data gracefully
+        }));
+      }
+    }
+
+    fetchPacks();
+  }, [selectedCategory]);
+
+  // Update selected pack when category changes
+  useEffect(() => {
+    if (data.packs.length > 0) {
+      const matchingPack = data.packs.find(
+        (pack) => pack.category === selectedCategory
+      );
+
+      if (matchingPack && matchingPack.id !== data.selectedPack?.id) {
+        setData((prev) => ({
+          ...prev,
+          selectedPack: matchingPack,
+          packData: matchingPack.packData,
+          status: {
+            sourcesScraped: matchingPack.sourcesCount,
+            extractionsCompleted:
+              matchingPack.packData.painPoints.length +
+              matchingPack.packData.desires.length +
+              matchingPack.packData.objections.length +
+              matchingPack.packData.triggers.length,
+            packFreshness: getRelativeTime(matchingPack.builtAt),
+            lastUpdated: matchingPack.builtAt,
+          },
+          report: null, // Clear report when switching packs
+        }));
+      }
+    }
+  }, [selectedCategory, data.packs, data.selectedPack?.id]);
+
+  const fetchPackReport = useCallback(async (packId: string) => {
+    setData((prev) => ({ ...prev, isPackLoading: true }));
+
+    try {
+      const response = await getCISEReport(packId);
+
+      if (response.success && response.data) {
+        setData((prev) => ({
+          ...prev,
+          report: {
+            keyInsights: response.data!.keyInsights,
+            recommendedAngles: response.data!.recommendedAngles,
+          },
+          isPackLoading: false,
+        }));
+      } else {
+        setData((prev) => ({ ...prev, isPackLoading: false }));
+      }
+    } catch {
+      setData((prev) => ({ ...prev, isPackLoading: false }));
+    }
+  }, []);
+
+  return { ...data, fetchPackReport };
+}
+
+function getRelativeTime(dateString: string): string {
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+
+  if (diffDays > 0) {
+    return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
+  }
+  if (diffHours > 0) {
+    return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+  }
+  return 'Just now';
+}
 
 function getSentimentColor(sentiment: number): string {
   if (sentiment >= 0.5) return 'var(--color-success)';
@@ -346,16 +508,71 @@ export default function IntelligencePage() {
   const [selectedCategory, setSelectedCategory] = useState<string>(SUPPORTED_CATEGORIES[0]);
   const [activeTab, setActiveTab] = useState<TabKey>('painPoints');
 
-  const maxPainPointFrequency = Math.max(...MOCK_PACK_DATA.painPoints.map(p => p.frequency));
-  const maxObjectionFrequency = Math.max(...MOCK_PACK_DATA.objections.map(o => o.frequency));
+  const {
+    packData,
+    status,
+    isLoading,
+    isUsingMockData,
+  } = useIntelligenceData(selectedCategory);
+
+  const maxPainPointFrequency = Math.max(...packData.painPoints.map(p => p.frequency));
+  const maxObjectionFrequency = Math.max(...packData.objections.map(o => o.frequency));
 
   const tabs: Array<{ key: TabKey; label: string; count?: number }> = [
-    { key: 'painPoints', label: 'Pain Points', count: MOCK_PACK_DATA.painPoints.length },
-    { key: 'objections', label: 'Objections', count: MOCK_PACK_DATA.objections.length },
-    { key: 'languagePatterns', label: 'Language Patterns', count: MOCK_PACK_DATA.languagePatterns.length },
-    { key: 'competitors', label: 'Competitor Landscape', count: MOCK_PACK_DATA.competitors.length },
+    { key: 'painPoints', label: 'Pain Points', count: packData.painPoints.length },
+    { key: 'objections', label: 'Objections', count: packData.objections.length },
+    { key: 'languagePatterns', label: 'Language Patterns', count: packData.languagePatterns.length },
+    { key: 'competitors', label: 'Competitor Landscape', count: packData.competitors.length },
     { key: 'formats', label: 'Format Preferences' },
   ];
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[var(--color-background)] p-6 lg:p-8">
+        {/* Page Header Skeleton */}
+        <header className="mb-8">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div>
+              <div className="h-10 w-64 bg-[var(--color-surface-2)] rounded-lg animate-pulse" />
+              <div className="mt-2 h-5 w-80 bg-[var(--color-surface-2)] rounded animate-pulse" />
+            </div>
+            <div className="h-10 w-[280px] bg-[var(--color-surface-2)] rounded-lg animate-pulse" />
+          </div>
+        </header>
+
+        {/* Status Cards Skeleton */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6 mb-8">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="surface p-5">
+              <div className="flex items-center justify-between mb-3">
+                <div className="h-4 w-24 bg-[var(--color-surface-2)] rounded animate-pulse" />
+                <div className="w-8 h-8 bg-[var(--color-surface-2)] rounded-lg animate-pulse" />
+              </div>
+              <div className="h-9 w-20 bg-[var(--color-surface-2)] rounded animate-pulse" />
+              <div className="mt-2 h-4 w-32 bg-[var(--color-surface-2)] rounded animate-pulse" />
+            </div>
+          ))}
+        </section>
+
+        {/* Tab Skeleton */}
+        <div className="mb-8 h-12 bg-[var(--color-surface-1)] rounded-xl animate-pulse" />
+
+        {/* Content Skeleton */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="surface p-5">
+              <div className="h-5 w-3/4 bg-[var(--color-surface-2)] rounded animate-pulse mb-4" />
+              <div className="h-2 w-full bg-[var(--color-surface-2)] rounded animate-pulse mb-4" />
+              <div className="flex justify-between">
+                <div className="h-4 w-20 bg-[var(--color-surface-2)] rounded animate-pulse" />
+                <div className="h-4 w-16 bg-[var(--color-surface-2)] rounded animate-pulse" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] p-6 lg:p-8">
@@ -369,6 +586,11 @@ export default function IntelligencePage() {
             <p className="mt-2 text-[var(--color-text-secondary)] flex items-center gap-2">
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-primary)]" />
               CISE (Category Intelligence Source Engine) insights and analytics
+              {isUsingMockData && (
+                <span className="ml-2 px-2 py-0.5 text-xs bg-[var(--color-warning-subtle)] text-[var(--color-warning)] rounded">
+                  Demo Mode
+                </span>
+              )}
             </p>
           </div>
 
@@ -400,7 +622,7 @@ export default function IntelligencePage() {
             </div>
           </div>
           <p className="text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-            {MOCK_STATUS.sourcesScraped.toLocaleString()}
+            {status.sourcesScraped.toLocaleString()}
           </p>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             Across reviews, forums, social
@@ -419,7 +641,7 @@ export default function IntelligencePage() {
             </div>
           </div>
           <p className="text-3xl font-bold text-[var(--color-text-primary)] tabular-nums">
-            {MOCK_STATUS.extractionsCompleted.toLocaleString()}
+            {status.extractionsCompleted.toLocaleString()}
           </p>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             Pain points, desires, triggers
@@ -440,7 +662,7 @@ export default function IntelligencePage() {
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-success)] animate-pulse" />
             <p className="text-3xl font-bold text-[var(--color-text-primary)]">
-              {MOCK_STATUS.packFreshness}
+              {status.packFreshness}
             </p>
           </div>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
@@ -485,7 +707,7 @@ export default function IntelligencePage() {
       <section>
         {activeTab === 'painPoints' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
-            {MOCK_PACK_DATA.painPoints.map((insight, idx) => (
+            {packData.painPoints.map((insight, idx) => (
               <InsightCard
                 key={idx}
                 insight={insight}
@@ -497,7 +719,7 @@ export default function IntelligencePage() {
 
         {activeTab === 'objections' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
-            {MOCK_PACK_DATA.objections.map((insight, idx) => (
+            {packData.objections.map((insight, idx) => (
               <InsightCard
                 key={idx}
                 insight={insight}
@@ -510,7 +732,7 @@ export default function IntelligencePage() {
 
         {activeTab === 'languagePatterns' && (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
-            {MOCK_PACK_DATA.languagePatterns.map((pattern, idx) => (
+            {packData.languagePatterns.map((pattern, idx) => (
               <LanguagePatternCard key={idx} pattern={pattern} />
             ))}
           </div>
@@ -518,7 +740,7 @@ export default function IntelligencePage() {
 
         {activeTab === 'competitors' && (
           <div className="surface overflow-hidden">
-            <CompetitorTable competitors={MOCK_PACK_DATA.competitors} />
+            <CompetitorTable competitors={packData.competitors} />
           </div>
         )}
 

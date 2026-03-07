@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { generateCreativeAssets, getCreativeAssets } from '@/lib/api';
+import type { CreativeAssetRecord } from '@/lib/api';
 
 // ============================================================================
 // TYPES
@@ -70,7 +72,7 @@ const FESTIVALS: FestivalConfig[] = [
 ];
 
 // ============================================================================
-// MOCK DATA
+// MOCK DATA (fallback)
 // ============================================================================
 
 const MOCK_VARIANTS: Variant[] = [
@@ -190,6 +192,113 @@ CTA: "Try it free for 14 days"`,
     },
   },
 ];
+
+// ============================================================================
+// DATA FETCHING HOOK
+// ============================================================================
+
+interface CreativePageData {
+  variants: Variant[];
+  isLoading: boolean;
+  isUsingMockData: boolean;
+}
+
+function transformApiAsset(asset: CreativeAssetRecord, index: number): Variant {
+  const label = asset.label || `Variant ${String.fromCharCode(65 + index)}`;
+  const score = asset.score ?? 75;
+
+  // Handle copy which might be nested or at top level
+  const copy = asset.copy || {};
+  const headline = copy.headline || asset.headline || '';
+  const body = copy.body || copy.bodyCopy || asset.bodyCopy || '';
+  const cta = copy.cta || asset.cta || '';
+
+  // Handle imagePrompt which might be string or object
+  let imagePrompt = '';
+  if (typeof asset.imagePrompt === 'string') {
+    imagePrompt = asset.imagePrompt;
+  } else if (asset.imagePrompt && typeof asset.imagePrompt === 'object') {
+    imagePrompt = asset.imagePrompt.prompt || JSON.stringify(asset.imagePrompt);
+  }
+
+  // Handle videoScript which might be string or object
+  let videoScript = '';
+  if (typeof asset.videoScript === 'string') {
+    videoScript = asset.videoScript;
+  } else if (asset.videoScript && typeof asset.videoScript === 'object') {
+    videoScript = JSON.stringify(asset.videoScript, null, 2);
+  }
+
+  // Handle social captions
+  const socialCaptions = asset.socialCaptions || {};
+
+  return {
+    id: asset.id || `variant-${index}`,
+    label,
+    score,
+    copy: { headline, body, cta },
+    imagePrompt,
+    videoScript,
+    socialCaptions: {
+      instagram: socialCaptions.instagram || '',
+      facebook: socialCaptions.facebook || '',
+      twitter: socialCaptions.twitter || socialCaptions.x || '',
+    },
+  };
+}
+
+function useCreativeData(): CreativePageData {
+  const [data, setData] = useState<CreativePageData>({
+    variants: MOCK_VARIANTS,
+    isLoading: true,
+    isUsingMockData: true,
+  });
+
+  useEffect(() => {
+    async function fetchData() {
+      try {
+        const response = await getCreativeAssets();
+
+        if (response.success && response.data) {
+          // API might return array or object with assets/variants/items/creativeSets
+          let assets: CreativeAssetRecord[] = [];
+
+          if (Array.isArray(response.data)) {
+            assets = response.data;
+          } else {
+            assets =
+              response.data.assets ||
+              response.data.variants ||
+              response.data.items ||
+              response.data.creativeSets ||
+              [];
+          }
+
+          if (assets.length > 0) {
+            const variants = assets.map(transformApiAsset);
+            setData({
+              variants,
+              isLoading: false,
+              isUsingMockData: false,
+            });
+            return;
+          }
+        }
+
+        // API call failed or returned empty - use mock data
+        setData((prev) => ({ ...prev, isLoading: false, isUsingMockData: true }));
+      } catch {
+        // Network error - fall back to mock data
+        console.warn('Creative API unavailable, using mock data');
+        setData((prev) => ({ ...prev, isLoading: false, isUsingMockData: true }));
+      }
+    }
+
+    fetchData();
+  }, []);
+
+  return data;
+}
 
 // ============================================================================
 // COMPONENTS
@@ -524,14 +633,13 @@ function ComparisonView({
   );
 }
 
-function GenerationControls() {
-  const [generating, setGenerating] = useState(false);
-
-  const handleGenerate = () => {
-    setGenerating(true);
-    setTimeout(() => setGenerating(false), 2000);
-  };
-
+function GenerationControls({
+  generating,
+  onGenerate,
+}: {
+  generating: boolean;
+  onGenerate: () => void;
+}) {
   return (
     <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-4">
       <h3 className="font-semibold text-[color:var(--color-text-primary)] mb-4 flex items-center gap-2">
@@ -540,7 +648,7 @@ function GenerationControls() {
       </h3>
       <div className="grid grid-cols-2 gap-3">
         <button
-          onClick={handleGenerate}
+          onClick={onGenerate}
           disabled={generating}
           className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-amber-600 to-orange-500 text-[color:var(--color-text-primary)] rounded-lg font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
         >
@@ -555,7 +663,7 @@ function GenerationControls() {
           ) : (
             <>
               <span>🎯</span>
-              New Variants
+              Generate Creative
             </>
           )}
         </button>
@@ -581,14 +689,24 @@ function GenerationControls() {
 // ============================================================================
 
 export default function CreativeStudioPage() {
+  const { variants, isLoading, isUsingMockData } = useCreativeData();
+
   const [activeTab, setActiveTab] = useState<TabId>('copy');
   const [selectedLanguage, setSelectedLanguage] = useState<Language>('en');
   const [selectedFestival, setSelectedFestival] = useState<string | null>(null);
-  const [selectedVariants, setSelectedVariants] = useState<string[]>(['variant-a']);
+  const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>([]);
   const [showComparison, setShowComparison] = useState(false);
+  const [generating, setGenerating] = useState(false);
+
+  // Set initial selected variant when data loads
+  useEffect(() => {
+    if (variants.length > 0 && selectedVariantIds.length === 0) {
+      setSelectedVariantIds([variants[0].id]);
+    }
+  }, [variants, selectedVariantIds.length]);
 
   const handleVariantSelect = (variantId: string) => {
-    setSelectedVariants((prev) => {
+    setSelectedVariantIds((prev) => {
       if (prev.includes(variantId)) {
         return prev.filter((id) => id !== variantId);
       }
@@ -603,6 +721,36 @@ export default function CreativeStudioPage() {
     }
   };
 
+  const handleGenerate = async () => {
+    setGenerating(true);
+    try {
+      const response = await generateCreativeAssets({});
+      if (response.success) {
+        // Refresh page to get new assets
+        window.location.reload();
+      } else {
+        console.error('Failed to generate creative assets:', response.error);
+        alert(`Generation failed: ${response.error || 'Unknown error'}`);
+      }
+    } catch (error) {
+      console.error('Error generating creative assets:', error);
+      alert('Failed to generate creative assets. Please try again.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[color:var(--color-surface-0)] p-6 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-[color:var(--color-text-secondary)]">Loading creative assets...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[color:var(--color-surface-0)] p-6">
       {/* Header */}
@@ -611,8 +759,13 @@ export default function CreativeStudioPage() {
           <h1 className="text-2xl font-bold bg-gradient-to-r from-amber-400 to-orange-400 bg-clip-text text-transparent">
             Creative Studio
           </h1>
-          <p className="text-sm text-[color:var(--color-text-muted)] mt-1">
-            Generate and compare A/B variants • Adapt for festivals • Multi-language support
+          <p className="text-sm text-[color:var(--color-text-muted)] mt-1 flex items-center gap-2">
+            Generate and compare A/B variants
+            {isUsingMockData && (
+              <span className="px-2 py-0.5 text-xs bg-amber-500/20 text-amber-400 rounded">
+                Demo Mode
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-4">
@@ -644,17 +797,17 @@ export default function CreativeStudioPage() {
         <div className="xl:col-span-8 space-y-4">
           {/* Comparison View */}
           {showComparison && (
-            <ComparisonView variants={MOCK_VARIANTS} selectedIds={selectedVariants} />
+            <ComparisonView variants={variants} selectedIds={selectedVariantIds} />
           )}
 
           {/* Variant Cards */}
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-4">
-            {MOCK_VARIANTS.map((variant) => (
+            {variants.map((variant) => (
               <VariantCard
                 key={variant.id}
                 variant={variant}
                 activeTab={activeTab}
-                isSelected={selectedVariants.includes(variant.id)}
+                isSelected={selectedVariantIds.includes(variant.id)}
                 onSelect={() => handleVariantSelect(variant.id)}
               />
             ))}
@@ -671,7 +824,7 @@ export default function CreativeStudioPage() {
           />
 
           {/* Generation Controls */}
-          <GenerationControls />
+          <GenerationControls generating={generating} onGenerate={handleGenerate} />
 
           {/* Brand Voice Summary */}
           <div className="bg-[color:var(--color-surface-0)] rounded-xl border border-[color:var(--color-border)] p-4">
