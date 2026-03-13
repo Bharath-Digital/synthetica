@@ -554,6 +554,25 @@ export async function fetchScanHistory(): Promise<ApiResponse<OrganicViralScan[]
   return fetchApi<OrganicViralScan[]>('/api/v1/organic-viral/scans');
 }
 
+export interface IngestResult {
+  ingestionId: string;
+  pageId?: string;
+  detectedPages?: Array<{ pageUrl: string; pageId: string }>;
+  ingested: number;
+  failed: number;
+  posts: OrganicViralPost[];
+}
+
+export async function ingestPostUrls(
+  urls: string[],
+  pageId?: string,
+): Promise<ApiResponse<IngestResult>> {
+  return fetchApi<IngestResult>('/api/v1/organic-viral/posts/ingest', {
+    method: 'POST',
+    body: JSON.stringify({ urls, pageId }),
+  });
+}
+
 // ============================================
 // Creative API
 // ============================================

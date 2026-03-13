@@ -7,7 +7,9 @@ import {
   fetchMonitoredPages,
   fetchViralHighlights,
   fetchViralPosts,
+  ingestPostUrls,
   triggerScan,
+  type IngestResult,
   type OrganicViralHighlight,
   type OrganicViralMonitoredPage,
   type OrganicViralPost,
@@ -340,6 +342,10 @@ export default function OrganicViralPage() {
   const [deletingPageId, setDeletingPageId] = useState<string | null>(null);
   const [isTriggeringScan, setIsTriggeringScan] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
+  const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
+  const [isIngesting, setIsIngesting] = useState(false);
+  const [ingestError, setIngestError] = useState<string | null>(null);
+  const [ingestResult, setIngestResult] = useState<IngestResult | null>(null);
 
   const loadPages = useCallback(async () => {
     setPagesLoading(true);
@@ -497,10 +503,34 @@ export default function OrganicViralPage() {
           <button
             type="button"
             onClick={() => {
+              setIngestError(null);
+              setIngestResult(null);
+              setIsIngestModalOpen(true);
+            }}
+            className="btn btn-primary"
+          >
+            <svg
+              className="mr-2 h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+              />
+            </svg>
+            Bulk Ingest Reels
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setAddPageError(null);
               setIsAddModalOpen(true);
             }}
-            className="btn btn-primary"
+            className="btn"
           >
             <svg
               className="mr-2 h-4 w-4"
@@ -823,6 +853,128 @@ export default function OrganicViralPage() {
           }}
           onSubmit={handleAddPage}
         />
+      ) : null}
+
+      {isIngestModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={isIngesting ? undefined : () => setIsIngestModalOpen(false)}
+          />
+          <div className="relative mx-4 w-full max-w-lg surface p-6 shadow-[var(--shadow-lg)]">
+            <div className="mb-6 flex items-center justify-between">
+              <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
+                Bulk Ingest Reels & Posts
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsIngestModalOpen(false)}
+                disabled={isIngesting}
+                className="rounded-lg p-2 transition-colors hover:bg-[var(--color-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <svg className="h-5 w-5 text-[var(--color-text-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={async (e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              setIngestError(null);
+              setIngestResult(null);
+              setIsIngesting(true);
+
+              const formData = new FormData(e.currentTarget);
+              const rawUrls = String(formData.get('urls') || '');
+              const urls = rawUrls
+                .split(/[\n,]+/)
+                .map((u) => u.trim())
+                .filter((u) => u.startsWith('http'));
+
+              if (urls.length === 0) {
+                setIngestError('Please enter at least one valid URL');
+                setIsIngesting(false);
+                return;
+              }
+
+              const response = await ingestPostUrls(urls);
+
+              if (response.success) {
+                setIngestResult(response.data);
+                // Refresh pages list in case new pages were auto-detected
+                void loadPages();
+                void loadPosts();
+              } else {
+                setIngestError(response.error || 'Ingestion failed');
+              }
+
+              setIsIngesting(false);
+            }}>
+              <div className="mb-4">
+                <label htmlFor="urls" className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
+                  Facebook Reel / Post URLs
+                </label>
+                <textarea
+                  id="urls"
+                  name="urls"
+                  rows={8}
+                  placeholder={`Paste one URL per line:\nhttps://www.facebook.com/reel/1412531767206466\nhttps://www.facebook.com/reel/1964087694451866\n...`}
+                  required
+                  className="input font-mono text-sm"
+                  style={{ resize: 'vertical' }}
+                />
+                <p className="mt-2 text-xs text-[var(--color-text-muted)]">
+                  Pages will be auto-detected from the URLs and added to your monitored list.
+                </p>
+              </div>
+
+              {ingestError ? (
+                <div className="mb-4 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                  {ingestError}
+                </div>
+              ) : null}
+
+              {ingestResult ? (
+                <div className="mb-4 rounded-lg bg-[var(--color-success-subtle,#ecfdf5)] border border-[var(--color-success,#10b981)] p-4 text-sm">
+                  <p className="font-medium text-[var(--color-success,#10b981)]">
+                    ✅ Ingested {ingestResult.ingested} post{ingestResult.ingested !== 1 ? 's' : ''}
+                    {ingestResult.failed > 0 ? `, ${ingestResult.failed} failed` : ''}
+                  </p>
+                  {ingestResult.detectedPages && ingestResult.detectedPages.length > 0 ? (
+                    <div className="mt-2">
+                      <p className="text-[var(--color-text-secondary)]">Auto-detected pages:</p>
+                      <ul className="mt-1 list-disc list-inside text-[var(--color-text-secondary)]">
+                        {ingestResult.detectedPages.map((dp) => (
+                          <li key={dp.pageId}>{dp.pageUrl}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsIngestModalOpen(false)}
+                  disabled={isIngesting}
+                  className="btn flex-1"
+                >
+                  {ingestResult ? 'Close' : 'Cancel'}
+                </button>
+                {!ingestResult ? (
+                  <button
+                    type="submit"
+                    disabled={isIngesting}
+                    className="btn btn-primary flex-1 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isIngesting ? 'Ingesting...' : 'Ingest URLs'}
+                  </button>
+                ) : null}
+              </div>
+            </form>
+          </div>
+        </div>
       ) : null}
     </div>
   );
