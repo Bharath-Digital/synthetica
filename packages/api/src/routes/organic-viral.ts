@@ -383,10 +383,11 @@ app.post('/posts/ingest', async (c) => {
 
     if (!effectivePageId) {
       // Try to detect which page each URL belongs to
-      // Group URLs by detected page
       const pageDetections = await Promise.allSettled(
         normalizedUrls.slice(0, 3).map((url) => detectPageFromPostUrl(url)),
       );
+
+      const existingPages = await getMonitoredPagesByOrg(sql, user.orgId);
 
       for (const result of pageDetections) {
         if (result.status === 'fulfilled' && result.value) {
@@ -394,19 +395,14 @@ app.post('/posts/ingest', async (c) => {
           const normalizedPageUrl = normalizeFBUrl(pageUrl);
 
           if (!detectedPages.has(normalizedPageUrl)) {
-            // Check if this page already exists for this org
-            const existingPages = await getMonitoredPagesByOrg(sql, user.orgId);
             const existing = existingPages.find(
               (p) => normalizeFBUrl(p.pageUrl) === normalizedPageUrl,
             );
 
             if (existing) {
               detectedPages.set(normalizedPageUrl, existing.id);
-              if (!effectivePageId) {
-                effectivePageId = existing.id;
-              }
+              if (!effectivePageId) effectivePageId = existing.id;
             } else {
-              // Auto-create the monitored page
               const newPageId = generateId();
               await createMonitoredPage(sql, {
                 id: newPageId,
@@ -415,12 +411,34 @@ app.post('/posts/ingest', async (c) => {
                 pageName,
               });
               detectedPages.set(normalizedPageUrl, newPageId);
-              if (!effectivePageId) {
-                effectivePageId = newPageId;
-              }
+              if (!effectivePageId) effectivePageId = newPageId;
               console.log(`[organic-viral] Auto-created page: ${pageName} (${normalizedPageUrl})`);
             }
           }
+        }
+      }
+
+      // If page detection failed (e.g., Facebook blocks fetch from CF Workers),
+      // create/reuse a catch-all "Imported Reels" page so posts still get stored
+      if (!effectivePageId) {
+        const catchAllUrl = 'https://www.facebook.com/imported-reels';
+        const existing = existingPages.find(
+          (p) => normalizeFBUrl(p.pageUrl) === catchAllUrl,
+        );
+
+        if (existing) {
+          effectivePageId = existing.id;
+        } else {
+          const newPageId = generateId();
+          await createMonitoredPage(sql, {
+            id: newPageId,
+            orgId: user.orgId,
+            pageUrl: catchAllUrl,
+            pageName: 'Imported Reels (auto)',
+          });
+          effectivePageId = newPageId;
+          detectedPages.set(catchAllUrl, newPageId);
+          console.log(`[organic-viral] Created catch-all page for imported reels`);
         }
       }
     }

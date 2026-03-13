@@ -7,7 +7,7 @@ import {
   updateMonitoredPage,
   type CreateOrganicViralScanInput,
 } from '../../db/neon.js';
-import { scrapePagePosts, scrapeIndividualPost, type ScrapedFBPost } from './fb-scraper.js';
+import { scrapePagePosts, scrapeIndividualPost, normalizeFBUrl, type ScrapedFBPost } from './fb-scraper.js';
 import { recordPageFailure, recordPageSuccess } from './page-manager.js';
 import { calculateViralScore } from './viral-scorer.js';
 import { generateId } from '@synthetica/shared';
@@ -526,29 +526,57 @@ export async function runPostIngestion(
 
   for (const url of urls) {
     try {
-      const scrapedPost = await scrapeIndividualPost(url);
-
-      if (!scrapedPost) {
-        throw new Error('Scraper returned no post data');
+      let scrapedPost: ScrapedFBPost | null = null;
+      try {
+        scrapedPost = await scrapeIndividualPost(url);
+      } catch {
+        // Scraping failed (e.g., CF Worker blocked by Facebook) — fall through to stub
       }
 
-      const resolvedPageId = resolvePageId(pageId, scrapedPost);
-      if (!resolvedPageId) {
-        throw new Error('A monitored page ID is required for post ingestion');
+      if (scrapedPost) {
+        const resolvedPageId = resolvePageId(pageId, scrapedPost);
+        if (!resolvedPageId) {
+          throw new Error('A monitored page ID is required for post ingestion');
+        }
+
+        const scoreDetails = normalizeViralScoreResult(
+          await Promise.resolve(calculateViralScore(buildViralScoreInput(scrapedPost, null))),
+          scrapedPost
+        );
+
+        const storedPost = await upsertFBPost(
+          sql,
+          buildPostUpsertInput(scrapedPost, orgId, resolvedPageId, null, scoreDetails, scrapedAt)
+        );
+
+        posts.push(storedPost);
+        ingested += 1;
+      } else {
+        // Scraping unavailable — store stub post with URL only (to be enriched later by local scraper)
+        if (!pageId) {
+          failed += 1;
+          console.log('[organic-viral] Post ingestion skipped (no scrape data, no pageId)', { orgId, url });
+          continue;
+        }
+
+        const storedPost = await upsertFBPost(sql, {
+          orgId,
+          pageId,
+          postUrl: normalizeFBUrl(url),
+          postType: url.includes('/reel/') ? 'reel' : 'text',
+          caption: null,
+          likesCount: 0,
+          commentsCount: 0,
+          sharesCount: 0,
+          viralScore: 0,
+          rawEngagement: 0,
+          postedAt: null,
+        });
+
+        posts.push(storedPost);
+        ingested += 1;
+        console.log('[organic-viral] Stored stub post (awaiting scraper enrichment)', { orgId, url });
       }
-
-      const scoreDetails = normalizeViralScoreResult(
-        await Promise.resolve(calculateViralScore(buildViralScoreInput(scrapedPost, null))),
-        scrapedPost
-      );
-
-      const storedPost = await upsertFBPost(
-        sql,
-        buildPostUpsertInput(scrapedPost, orgId, resolvedPageId, null, scoreDetails, scrapedAt)
-      );
-
-      posts.push(storedPost);
-      ingested += 1;
     } catch (error) {
       failed += 1;
       console.log('[organic-viral] Post ingestion failed', {
