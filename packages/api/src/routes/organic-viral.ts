@@ -1,8 +1,9 @@
 import { neon } from '@neondatabase/serverless';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
-import type { ApiResponse, PaginatedResponse } from '@synthetica/shared';
+import type { ApiResponse, PaginatedResponse, FBPostType } from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
+import { isFacebookUrl, normalizeFBUrl } from '../services/organic-viral/fb-scraper.js';
 import {
   createMonitoredPage,
   getMonitoredPagesByOrg,
@@ -22,7 +23,7 @@ const app = new Hono<HonoEnv>();
 
 type OrganicViralSortBy = 'postedAt' | 'viralScore' | 'createdAt';
 type OrganicViralSortOrder = 'asc' | 'desc';
-type OrganicViralPostType = 'post' | 'reel' | 'video' | 'image' | 'carousel' | 'text';
+type OrganicViralPostType = FBPostType;
 
 interface CreatePageBody {
   pageUrl: string;
@@ -98,6 +99,10 @@ function toNumber(value: unknown): number {
   return Number(value ?? 0);
 }
 
+function getNeonUrl(env: HonoEnv['Bindings']): string {
+  return env.NEON_DATABASE_URL || env.NEON_URL || '';
+}
+
 function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost {
   return {
     id: toNumber(row['id']),
@@ -170,11 +175,20 @@ app.post('/pages', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
+    const pageUrl = normalizeFBUrl(body.pageUrl.trim());
+
+    if (!isFacebookUrl(pageUrl)) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Only Facebook URLs are allowed (facebook.com, m.facebook.com, fb.watch)',
+      }, 400);
+    }
+
     const page = await createMonitoredPage(sql, {
       id: generateId(),
       orgId: user.orgId,
-      pageUrl: body.pageUrl.trim(),
+      pageUrl,
       pageName: body.pageName?.trim() || null,
       pageCategory: body.pageCategory?.trim() || null,
     });
@@ -197,7 +211,7 @@ app.get('/pages', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const pages = await getMonitoredPagesByOrg(sql, user.orgId);
 
     return c.json<ApiResponse<MonitoredFBPage[]>>({
@@ -226,7 +240,7 @@ app.delete('/pages/:id', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const page = await getMonitoredPageById(sql, pageId);
 
     if (!page) {
@@ -294,6 +308,14 @@ app.post('/posts/ingest', async (c) => {
     }, 400);
   }
 
+  const invalidUrls = normalizedUrls.filter((url) => !isFacebookUrl(url));
+  if (invalidUrls.length > 0) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: `Non-Facebook URLs not allowed: ${invalidUrls.slice(0, 3).join(', ')}`,
+    }, 400);
+  }
+
   if (body.pageId !== undefined && !isNonEmptyString(body.pageId)) {
     return c.json<ApiResponse<never>>({
       success: false,
@@ -302,7 +324,7 @@ app.post('/posts/ingest', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const ingestionId = generateId();
     const normalizedPageId = body.pageId?.trim() || undefined;
 
@@ -335,20 +357,24 @@ app.post('/posts/ingest', async (c) => {
       startedAt: new Date().toISOString(),
     });
 
+    // Actually run the ingestion (not just queue)
+    const { runPostIngestion } = await import('../services/organic-viral/scan-job.js');
+    const ingestionResult = await runPostIngestion(sql, user.orgId, normalizedUrls, normalizedPageId ?? undefined);
+
     return c.json<ApiResponse<{
       ingestionId: string;
-      accepted: number;
       pageId?: string;
-      status: 'queued';
+      ingested: number;
+      failed: number;
+      posts: FBOrganicPost[];
     }>>({
       success: true,
       data: {
         ingestionId,
-        accepted: normalizedUrls.length,
         pageId: normalizedPageId,
-        status: 'queued',
+        ...ingestionResult,
       },
-    }, 202);
+    });
   } catch (error) {
     console.error('Error ingesting organic viral posts:', error);
     return c.json<ApiResponse<never>>({
@@ -464,7 +490,7 @@ app.get('/posts', async (c) => {
   };
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const queryOptions = {
       page: query.page,
       pageSize: query.limit,
@@ -533,7 +559,7 @@ app.get('/posts/:id', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const rows = await sql`
       SELECT * FROM fb_organic_posts WHERE id = ${postId}
     `;
@@ -577,7 +603,21 @@ app.post('/scan', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const { checkScanRateLimit, incrementScanCount } = await import('../services/organic-viral/rate-limiter.js');
+    const rateLimitResult = await checkScanRateLimit(c.env.SYNTHETICA_DB, user.orgId);
+
+    c.header('X-RateLimit-Limit', String(rateLimitResult.limit));
+    c.header('X-RateLimit-Reset', rateLimitResult.resetAt);
+
+    if (!rateLimitResult.allowed) {
+      c.header('X-RateLimit-Remaining', String(rateLimitResult.remaining));
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: `Rate limit exceeded. Max ${rateLimitResult.limit} on-demand scans per day. Resets at ${rateLimitResult.resetAt}`,
+      }, 429);
+    }
+
+    const sql = neon(getNeonUrl(c.env));
     const scanJob = await createScan(sql, {
       id: generateId(),
       orgId: user.orgId,
@@ -588,6 +628,28 @@ app.post('/scan', async (c) => {
       viralPostsFound: 0,
       startedAt: new Date().toISOString(),
     });
+
+    await incrementScanCount(c.env.SYNTHETICA_DB, user.orgId);
+    c.header('X-RateLimit-Remaining', String(Math.max(0, rateLimitResult.remaining - 1)));
+
+    // Fire and forget - run the scan asynchronously
+    // The scan-job will update the scan record status on completion
+    const neonUrl = getNeonUrl(c.env);
+    const scraperUrl = c.env.SCRAPER_ENDPOINT_URL;
+    const { handleOnDemandScan } = await import('../services/organic-viral/scan-job.js');
+
+    // Use waitUntil if available (Cloudflare Workers)
+    const executionCtx = c.executionCtx;
+    if (executionCtx && typeof executionCtx.waitUntil === 'function') {
+      executionCtx.waitUntil(
+        handleOnDemandScan(neonUrl, user.orgId, { scraperEndpointUrl: scraperUrl })
+          .catch((err) => console.error('[organic-viral] On-demand scan failed:', err))
+      );
+    } else {
+      // Fallback: run synchronously
+      void handleOnDemandScan(neonUrl, user.orgId, { scraperEndpointUrl: scraperUrl })
+        .catch((err) => console.error('[organic-viral] On-demand scan failed:', err));
+    }
 
     return c.json<ApiResponse<OrganicViralScan>>({
       success: true,
@@ -607,7 +669,7 @@ app.get('/scans', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const scans = await getScansByOrg(sql, user.orgId);
 
     return c.json<ApiResponse<OrganicViralScan[]>>({
@@ -632,7 +694,7 @@ app.get('/highlights', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const highlights = await getViralHighlights(sql, user.orgId, 10);
 
     return c.json<ApiResponse<FBOrganicPost[]>>({
@@ -645,6 +707,70 @@ app.get('/highlights', async (c) => {
       success: false,
       error: 'Failed to fetch viral highlights',
     }, 500);
+  }
+});
+
+// POST /cleanup - Trigger manual cleanup (admin only)
+app.post('/cleanup', async (c) => {
+  const user = c.get('user');
+
+  // Admin-only endpoint
+  if (user.role !== 'admin' && user.role !== 'owner') {
+    return c.json({ success: false, error: 'Admin access required' }, 403);
+  }
+
+  // Also scope cleanup to org
+  try {
+    const { runFullCleanup } = await import('../services/organic-viral/cleanup.js');
+    const neonUrl = getNeonUrl(c.env);
+    const result = await runFullCleanup(neonUrl, user.orgId);
+
+    return c.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error('Cleanup failed:', error);
+    return c.json({ success: false, error: 'Cleanup failed' }, 500);
+  }
+});
+
+// GET /health — Scraper health check
+app.get('/health', async (c) => {
+  try {
+    const { runHealthCheck } = await import('../services/organic-viral/health-check.js');
+    const scraperUrl = c.env.SCRAPER_ENDPOINT_URL;
+    const result = await runHealthCheck(scraperUrl);
+
+    const httpStatus = result.status === 'healthy' ? 200 : result.status === 'degraded' ? 200 : 503;
+    return c.json({ success: true, data: result }, httpStatus);
+  } catch (error) {
+    console.error('Health check failed:', error);
+    return c.json({ success: false, error: 'Health check failed' }, 500);
+  }
+});
+
+// POST /pages/:id/reactivate — Reactivate a paused/error page
+app.post('/pages/:id/reactivate', async (c) => {
+  const user = c.get('user');
+  const pageId = c.req.param('id');
+
+  try {
+    const sql = neon(c.env.NEON_URL);
+
+    const { getMonitoredPageById } = await import('../db/neon.js');
+    const page = await getMonitoredPageById(sql, pageId);
+    if (!page || page.orgId !== user.orgId) {
+      return c.json({ success: false, error: 'Page not found' }, 404);
+    }
+
+    const { reactivatePage } = await import('../services/organic-viral/page-manager.js');
+    const result = await reactivatePage(sql, pageId);
+
+    return c.json({ success: true, data: result });
+  } catch (error) {
+    console.error('Page reactivation failed:', error);
+    return c.json({ success: false, error: 'Reactivation failed' }, 500);
   }
 });
 

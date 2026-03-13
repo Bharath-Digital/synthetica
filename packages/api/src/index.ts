@@ -3,6 +3,8 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { secureHeaders } from 'hono/secure-headers';
 import { timing } from 'hono/timing';
+import type { NeonQueryFunction } from '@neondatabase/serverless';
+import type { ExecutionContext, ScheduledEvent } from '@cloudflare/workers-types';
 
 import type { Env } from './types.js';
 import { authMiddleware } from './middleware/auth.js';
@@ -93,4 +95,81 @@ app.onError((err, c) => {
   }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(event: ScheduledEvent, env: Record<string, string>, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(handleScheduledScan(event, env));
+  },
+};
+
+async function handleScheduledScan(event: ScheduledEvent, env: Record<string, string>): Promise<void> {
+  console.log('[organic-viral] Scheduled scan triggered', {
+    cron: event.cron,
+    scheduledTime: event.scheduledTime,
+  });
+
+  const neonUrl = env.NEON_DATABASE_URL || env.NEON_URL || '';
+  if (!neonUrl) {
+    console.error('[organic-viral] Scheduled scan skipped: missing Neon connection URL');
+    return;
+  }
+
+  try {
+    const { neon } = await import('@neondatabase/serverless');
+    const sql = neon(neonUrl) as NeonQueryFunction<false, false>;
+
+    const orgs = await sql`
+      SELECT DISTINCT org_id FROM monitored_fb_pages WHERE status = ${'active'}
+    ` as Array<{ org_id: string }>;
+
+    console.log('[organic-viral] Found orgs with monitored pages:', orgs.length);
+
+    const { handleWeeklyScan } = await import('./services/organic-viral/scan-job.js');
+    let successCount = 0;
+    let failCount = 0;
+    const errors: string[] = [];
+
+    for (const org of orgs) {
+      try {
+        console.log('[organic-viral] Starting weekly scan for org:', org.org_id);
+        await handleWeeklyScan(neonUrl, org.org_id, {
+          scraperEndpointUrl: env.SCRAPER_ENDPOINT_URL,
+        });
+        successCount += 1;
+        console.log('[organic-viral] Completed weekly scan for org:', org.org_id);
+      } catch (error) {
+        failCount += 1;
+        const msg = error instanceof Error ? error.message : String(error);
+        errors.push(`org ${org.org_id}: ${msg}`);
+        console.error('[organic-viral] Weekly scan failed for org:', org.org_id, error);
+      }
+    }
+
+    try {
+      const { runFullCleanup } = await import('./services/organic-viral/cleanup.js');
+      await runFullCleanup(neonUrl);
+      console.log('[organic-viral] Post-scan cleanup complete');
+    } catch (cleanupError) {
+      console.error('[organic-viral] Post-scan cleanup failed:', cleanupError);
+    }
+
+    try {
+      console.log('[organic-viral] Skipping D1 rate limit cleanup in cron (needs D1 binding)');
+    } catch (e) {
+      console.error('[organic-viral] Rate limit cleanup failed:', e);
+    }
+
+    if (successCount === 0 && failCount > 0) {
+      throw new Error(`All ${failCount} org scans failed: ${errors.slice(0, 3).join('; ')}`);
+    }
+
+    console.log('[organic-viral] All scheduled scans completed', {
+      orgs: orgs.length,
+      successCount,
+      failCount,
+    });
+  } catch (error) {
+    console.error('[organic-viral] Scheduled scan handler failed:', error);
+    throw error;
+  }
+}

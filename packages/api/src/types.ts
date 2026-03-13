@@ -12,11 +12,13 @@ export interface Env {
   RATE_LIMIT_KV?: KVNamespace;
 
   // Environment variables
+  NEON_DATABASE_URL?: string;
   NEON_URL: string;
   SUPABASE_JWT_SECRET: string;
   ANTHROPIC_API_KEY: string;
   OPENAI_API_KEY?: string;
   API_VERSION: string;
+  SCRAPER_ENDPOINT_URL?: string;
 
   // CISE scraper API keys
   YOUTUBE_API_KEY?: string;

@@ -1,7 +1,7 @@
 import { chromium, type Browser, type BrowserContext, type LaunchOptions, type Page } from 'playwright-core';
 
 import { extractPageMetadata, extractPostCards, type PageMetadata, type ParsedFBPost } from './fb-post-parser.js';
-import { normalizeFBUrl, randomDelay, sleep } from './utils.js';
+import { isFacebookUrl, normalizeFBUrl, randomDelay, sleep } from './utils.js';
 
 const DEFAULT_MAX_POSTS = 50;
 const DEFAULT_SCROLL_PASSES = 5;
@@ -30,15 +30,26 @@ export async function scrapePageWithBrowser(
   pageUrl: string,
   options: FBPageScraperOptions = {},
 ): Promise<FBPageScraperResult> {
-  const normalizedUrl = normalizeFBUrl(pageUrl);
-  const maxPosts = options.maxPosts ?? DEFAULT_MAX_POSTS;
-  const scrollPasses = options.scrollPasses ?? DEFAULT_SCROLL_PASSES;
-  const scrollDelay = options.scrollDelay ?? DEFAULT_SCROLL_DELAY;
   const metadataFallback: PageMetadata = {
     pageName: null,
     pageCategory: null,
     followerCount: null,
   };
+  const maxPosts = options.maxPosts ?? DEFAULT_MAX_POSTS;
+  const scrollPasses = options.scrollPasses ?? DEFAULT_SCROLL_PASSES;
+  const scrollDelay = options.scrollDelay ?? DEFAULT_SCROLL_DELAY;
+
+  if (!isFacebookUrl(pageUrl)) {
+    return {
+      posts: [],
+      metadata: metadataFallback,
+      scrapedAt: new Date().toISOString(),
+      scrollsPerformed: 0,
+      error: 'URL is not a valid Facebook domain. Only facebook.com and related domains are allowed.',
+    };
+  }
+
+  const normalizedUrl = normalizeFBUrl(pageUrl);
 
   let browser: Browser | null = null;
   let context: BrowserContext | null = null;
