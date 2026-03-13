@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
 import type { ApiResponse, PaginatedResponse, FBPostType } from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
-import { isFacebookUrl, normalizeFBUrl } from '../services/organic-viral/fb-scraper.js';
+import { isFacebookUrl, normalizeFBUrl, detectPageFromPostUrl } from '../services/organic-viral/fb-scraper.js';
 import {
   createMonitoredPage,
   getMonitoredPagesByOrg,
@@ -346,12 +346,60 @@ app.post('/posts/ingest', async (c) => {
       }
     }
 
+    // Auto-detect pages from URLs if no pageId provided
+    const detectedPages: Map<string, string> = new Map(); // pageUrl → pageId
+    let effectivePageId = normalizedPageId;
+
+    if (!effectivePageId) {
+      // Try to detect which page each URL belongs to
+      // Group URLs by detected page
+      const pageDetections = await Promise.allSettled(
+        normalizedUrls.slice(0, 3).map((url) => detectPageFromPostUrl(url)),
+      );
+
+      for (const result of pageDetections) {
+        if (result.status === 'fulfilled' && result.value) {
+          const { pageUrl, pageName } = result.value;
+          const normalizedPageUrl = normalizeFBUrl(pageUrl);
+
+          if (!detectedPages.has(normalizedPageUrl)) {
+            // Check if this page already exists for this org
+            const existingPages = await getMonitoredPagesByOrg(sql, user.orgId);
+            const existing = existingPages.find(
+              (p) => normalizeFBUrl(p.pageUrl) === normalizedPageUrl,
+            );
+
+            if (existing) {
+              detectedPages.set(normalizedPageUrl, existing.id);
+              if (!effectivePageId) {
+                effectivePageId = existing.id;
+              }
+            } else {
+              // Auto-create the monitored page
+              const newPageId = generateId();
+              await createMonitoredPage(sql, {
+                id: newPageId,
+                orgId: user.orgId,
+                pageUrl: normalizedPageUrl,
+                pageName,
+              });
+              detectedPages.set(normalizedPageUrl, newPageId);
+              if (!effectivePageId) {
+                effectivePageId = newPageId;
+              }
+              console.log(`[organic-viral] Auto-created page: ${pageName} (${normalizedPageUrl})`);
+            }
+          }
+        }
+      }
+    }
+
     await createScan(sql, {
       id: ingestionId,
       orgId: user.orgId,
       scanType: 'manual',
       status: 'queued',
-      pagesScanned: normalizedPageId ? 1 : 0,
+      pagesScanned: effectivePageId ? 1 : 0,
       newPostsFound: 0,
       viralPostsFound: 0,
       startedAt: new Date().toISOString(),
@@ -359,11 +407,12 @@ app.post('/posts/ingest', async (c) => {
 
     // Actually run the ingestion (not just queue)
     const { runPostIngestion } = await import('../services/organic-viral/scan-job.js');
-    const ingestionResult = await runPostIngestion(sql, user.orgId, normalizedUrls, normalizedPageId ?? undefined);
+    const ingestionResult = await runPostIngestion(sql, user.orgId, normalizedUrls, effectivePageId ?? undefined);
 
     return c.json<ApiResponse<{
       ingestionId: string;
       pageId?: string;
+      detectedPages: Array<{ pageUrl: string; pageId: string }>;
       ingested: number;
       failed: number;
       posts: FBOrganicPost[];
@@ -371,7 +420,8 @@ app.post('/posts/ingest', async (c) => {
       success: true,
       data: {
         ingestionId,
-        pageId: normalizedPageId,
+        pageId: effectivePageId,
+        detectedPages: Array.from(detectedPages.entries()).map(([pageUrl, pageId]) => ({ pageUrl, pageId })),
         ...ingestionResult,
       },
     });

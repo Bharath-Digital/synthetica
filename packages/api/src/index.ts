@@ -37,6 +37,7 @@ app.use('*', secureHeaders());
 app.use('*', cors({
   origin: [
     'http://localhost:3000',
+    'https://synthetica.bharath-digital.com',
     'https://synthetica.bharathdigital.com',
     'https://synthetica.pages.dev',
     'https://synthetica-dashboard.pages.dev',

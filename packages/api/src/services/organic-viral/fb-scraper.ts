@@ -240,6 +240,106 @@ export function extractFBPostId(url: string): string | null {
   }
 }
 
+/**
+ * Extract the Facebook page name/URL from a reel or post URL.
+ * Tries: 1) path segment before /reel/ or /posts/, 2) OG metadata fetch
+ * Returns { pageUrl, pageName } or null if can't detect.
+ */
+export async function detectPageFromPostUrl(
+  postUrl: string,
+  options: Pick<FBScraperOptions, 'proxyUrl' | 'userAgent'> = {},
+): Promise<{ pageUrl: string; pageName: string } | null> {
+  if (!isFacebookUrl(postUrl)) {
+    return null;
+  }
+
+  const normalizedUrl = normalizeFBUrl(postUrl);
+
+  try {
+    const parsedUrl = new URL(normalizedUrl);
+    const segments = parsedUrl.pathname.split('/').filter(Boolean);
+
+    // Check if page name is in URL path: /PageName/reel/123 or /PageName/posts/123
+    const contentMarkers = ['reel', 'reels', 'posts', 'videos', 'photos', 'permalink'];
+    for (const marker of contentMarkers) {
+      const markerIndex = segments.findIndex((s) => s === marker);
+      if (markerIndex > 0) {
+        const candidatePage = segments[markerIndex - 1];
+        // Skip numeric-only segments (user IDs, not page names)
+        if (candidatePage && !/^\d+$/.test(candidatePage)) {
+          return {
+            pageUrl: `https://www.facebook.com/${candidatePage}`,
+            pageName: candidatePage,
+          };
+        }
+      }
+    }
+
+    // Fallback: fetch the post and extract page info from OG tags
+    const response = await fetch(buildFetchUrl(normalizedUrl, options.proxyUrl), {
+      headers: {
+        'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'user-agent': options.userAgent ?? DEFAULT_USER_AGENT,
+      },
+      redirect: 'follow',
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const html = await response.text();
+
+    // Try og:site_name or article:author for page name
+    const siteName = extractMetaContent(html, 'property', 'og:site_name');
+    const articleAuthor = extractMetaContent(html, 'property', 'article:author');
+
+    // Extract page URL from article:author (usually https://www.facebook.com/PageName)
+    if (articleAuthor && isFacebookUrl(articleAuthor)) {
+      const authorUrl = new URL(articleAuthor);
+      const authorSegments = authorUrl.pathname.split('/').filter(Boolean);
+      const pageName = authorSegments[0];
+      if (pageName && !/^\d+$/.test(pageName)) {
+        return {
+          pageUrl: `https://www.facebook.com/${pageName}`,
+          pageName: siteName || pageName,
+        };
+      }
+    }
+
+    // Try to extract from og:url — sometimes it includes the page name
+    const ogUrl = extractMetaContent(html, 'property', 'og:url');
+    if (ogUrl && isFacebookUrl(ogUrl)) {
+      const ogParsed = new URL(ogUrl);
+      const ogSegments = ogParsed.pathname.split('/').filter(Boolean);
+      for (const marker of contentMarkers) {
+        const mi = ogSegments.findIndex((s) => s === marker);
+        if (mi > 0) {
+          const candidate = ogSegments[mi - 1];
+          if (candidate && !/^\d+$/.test(candidate)) {
+            return {
+              pageUrl: `https://www.facebook.com/${candidate}`,
+              pageName: siteName || candidate,
+            };
+          }
+        }
+      }
+    }
+
+    // Last resort: if we have a site_name, use it
+    if (siteName && siteName !== 'Facebook') {
+      return {
+        pageUrl: `https://www.facebook.com/${encodeURIComponent(siteName)}`,
+        pageName: siteName,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeFBUrl(url: string): string {
   const input = url.trim();
   if (!input) {
