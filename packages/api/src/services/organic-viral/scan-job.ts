@@ -20,6 +20,7 @@ type LooseRecord = Record<string, unknown>;
 
 export interface RunPageScanOptions {
   scannedAt?: string;
+  scraperEndpointUrl?: string;
   viralThreshold?: number;
 }
 
@@ -237,7 +238,9 @@ export async function runPageScan(
   console.log('[organic-viral] Starting page scan', { orgId, pageId, pageUrl, scanId });
 
   try {
-    const scrapeResult = await scrapePagePosts(pageUrl);
+    const scrapeResult = await scrapePagePosts(pageUrl, {
+      scraperEndpointUrl: options.scraperEndpointUrl,
+    });
     const posts = scrapeResult.posts;
 
     if (scrapeResult.error) {
@@ -334,7 +337,8 @@ export async function runPageScan(
 export async function runFullScan(
   neonUrl: string,
   orgId: string,
-  scanType: ScanType
+  scanType: ScanType,
+  options?: { scraperEndpointUrl?: string }
 ): Promise<StoredScan> {
   const sql = neon(neonUrl) as NeonQueryFunction<false, false>;
   const scanId = generateId();
@@ -380,6 +384,7 @@ export async function runFullScan(
         {
           scannedAt: new Date().toISOString(),
           viralThreshold: createdScan.viralThreshold,
+          scraperEndpointUrl: options?.scraperEndpointUrl,
         }
       );
 
@@ -519,10 +524,18 @@ export async function runPostIngestion(
   };
 }
 
-export async function handleWeeklyScan(neonUrl: string, orgId: string): Promise<StoredScan> {
-  return runFullScan(neonUrl, orgId, 'weekly');
+export async function handleWeeklyScan(
+  neonUrl: string,
+  orgId: string,
+  options?: { scraperEndpointUrl?: string }
+): Promise<StoredScan> {
+  return runFullScan(neonUrl, orgId, 'weekly', options);
 }
 
-export async function handleOnDemandScan(neonUrl: string, orgId: string): Promise<StoredScan> {
-  return runFullScan(neonUrl, orgId, 'on_demand');
+export async function handleOnDemandScan(
+  neonUrl: string,
+  orgId: string,
+  options?: { scraperEndpointUrl?: string }
+): Promise<StoredScan> {
+  return runFullScan(neonUrl, orgId, 'on_demand', options);
 }

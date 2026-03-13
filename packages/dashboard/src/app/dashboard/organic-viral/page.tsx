@@ -1,8 +1,45 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  addMonitoredPage,
+  deleteMonitoredPage,
+  fetchMonitoredPages,
+  fetchViralHighlights,
+  fetchViralPosts,
+  triggerScan,
+  type OrganicViralHighlight,
+  type OrganicViralMonitoredPage,
+  type OrganicViralPost,
+} from '../../../lib/api';
 
 type TabKey = 'pages' | 'posts' | 'week';
+
+type RecordLike = Record<string, unknown>;
+
+interface NormalizedPage {
+  id: string;
+  pageUrl: string;
+  pageName: string | null;
+  pageCategory: string | null;
+  followerCount: number | null;
+  lastScanAt: string | null;
+  status: string | null;
+}
+
+interface NormalizedPost {
+  id: string;
+  pageId: string | null;
+  postUrl: string | null;
+  caption: string | null;
+  postType: string | null;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  viralScore: number;
+  postedAt: string | null;
+  thumbnailUrl: string | null;
+}
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'pages', label: 'Monitored Pages' },
@@ -12,49 +49,487 @@ const TABS: Array<{ key: TabKey; label: string }> = [
 
 const POST_COLUMNS = ['Post', 'Type', 'Likes', 'Comments', 'Shares', 'Viral Score', 'Posted'];
 
-const WEEKLY_PLACEHOLDERS = [
-  {
-    title: 'Top Performers',
-    description: 'Weekly highlights will appear here after your first scan',
-  },
-  {
-    title: 'Fastest Movers',
-    description: 'Weekly highlights will appear here after your first scan',
-  },
-  {
-    title: 'Audience Signals',
-    description: 'Weekly highlights will appear here after your first scan',
-  },
-];
+function asRecord(value: unknown): RecordLike {
+  return value !== null && typeof value === 'object' ? (value as RecordLike) : {};
+}
+
+function readString(record: RecordLike, keys: string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+
+  return null;
+}
+
+function readNumber(record: RecordLike, keys: string[]): number | null {
+  for (const key of keys) {
+    const value = record[key];
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+
+    if (typeof value === 'string' && value.trim().length > 0) {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
+    }
+  }
+
+  return null;
+}
+
+function formatDate(value: string | null): string {
+  if (!value) {
+    return 'Not scanned yet';
+  }
+
+  const timestamp = Date.parse(value);
+  if (Number.isNaN(timestamp)) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date(timestamp));
+}
+
+function formatCount(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return '-';
+  }
+
+  return new Intl.NumberFormat('en-US', {
+    notation: value >= 1000 ? 'compact' : 'standard',
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+function formatScore(value: number): string {
+  if (!Number.isFinite(value)) {
+    return '0.000';
+  }
+
+  return value.toFixed(3);
+}
+
+function truncate(text: string | null, maxLength: number): string {
+  if (!text) {
+    return 'No caption available';
+  }
+
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1)}...` : text;
+}
+
+function normalizePage(page: OrganicViralMonitoredPage): NormalizedPage {
+  const record = asRecord(page);
+
+  return {
+    id: String(record['id'] ?? ''),
+    pageUrl: readString(record, ['pageUrl', 'page_url']) ?? '',
+    pageName: readString(record, ['pageName', 'page_name']),
+    pageCategory: readString(record, ['pageCategory', 'page_category']),
+    followerCount: readNumber(record, ['followerCount', 'follower_count']),
+    lastScanAt: readString(record, ['lastScanAt', 'lastScannedAt', 'last_scan_at']),
+    status: readString(record, ['status']),
+  };
+}
+
+function normalizePost(post: OrganicViralPost | OrganicViralHighlight | RecordLike): NormalizedPost {
+  const record = asRecord(post);
+  const rawId = record['id'];
+
+  return {
+    id: rawId === undefined || rawId === null ? '' : String(rawId),
+    pageId: readString(record, ['pageId', 'page_id']),
+    postUrl: readString(record, ['postUrl', 'post_url']),
+    caption: readString(record, ['caption', 'content', 'description', 'title']),
+    postType: readString(record, ['postType', 'post_type', 'type']),
+    likesCount: readNumber(record, ['likesCount', 'likes_count', 'likes']) ?? 0,
+    commentsCount: readNumber(record, ['commentsCount', 'comments_count', 'comments']) ?? 0,
+    sharesCount: readNumber(record, ['sharesCount', 'shares_count', 'shares']) ?? 0,
+    viralScore: readNumber(record, ['viralScore', 'viral_score']) ?? 0,
+    postedAt: readString(record, ['postedAt', 'posted_at', 'createdAt', 'created_at']),
+    thumbnailUrl: readString(record, ['thumbnailUrl', 'thumbnail_url']),
+  };
+}
+
+function normalizeHighlights(
+  payload: OrganicViralHighlight[] | Record<string, unknown> | null | undefined
+): NormalizedPost[] {
+  if (Array.isArray(payload)) {
+    return payload.map((item) => normalizePost(item));
+  }
+
+  const record = asRecord(payload);
+  const candidates = [record['highlights'], record['posts'], record['items']];
+
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      return candidate.map((item) => normalizePost(item as RecordLike));
+    }
+  }
+
+  return [];
+}
+
+function Spinner({ label }: { label: string }) {
+  return (
+    <div className="flex items-center justify-center gap-3 py-12 text-[var(--color-text-secondary)]">
+      <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="px-6 py-16 text-center text-[var(--color-text-secondary)]">
+      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--color-surface-2)]">
+        <svg
+          className="h-6 w-6 text-[var(--color-text-muted)]"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 17v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v8m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v12a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+          />
+        </svg>
+      </div>
+      <p className="font-medium text-[var(--color-text-primary)]">{title}</p>
+      <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>
+      {action ? <div className="mt-6 flex justify-center">{action}</div> : null}
+    </div>
+  );
+}
+
+function AddPageModal({
+  isSubmitting,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  isSubmitting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={isSubmitting ? undefined : onClose}
+      />
+
+      <div className="relative mx-4 w-full max-w-md surface p-6 shadow-[var(--shadow-lg)]">
+        <div className="mb-6 flex items-center justify-between">
+          <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
+            Add Facebook Page
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className="rounded-lg p-2 transition-colors hover:bg-[var(--color-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <svg
+              className="h-5 w-5 text-[var(--color-text-muted)]"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M6 18L18 6M6 6l12 12"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <form onSubmit={(event) => void onSubmit(event)}>
+          <div className="mb-4">
+            <label htmlFor="pageUrl" className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
+              Page URL
+            </label>
+            <input
+              id="pageUrl"
+              name="pageUrl"
+              type="url"
+              placeholder="https://www.facebook.com/your-page"
+              required
+              className="input"
+            />
+          </div>
+
+          <div className="mb-6">
+            <label htmlFor="pageName" className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
+              Display Name
+            </label>
+            <input
+              id="pageName"
+              name="pageName"
+              type="text"
+              placeholder="Optional internal label"
+              className="input"
+            />
+          </div>
+
+          {error ? (
+            <div className="mb-4 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="btn flex-1"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="btn btn-primary flex-1 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSubmitting ? 'Adding...' : 'Add Page'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 export default function OrganicViralPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('pages');
+  const [pages, setPages] = useState<NormalizedPage[]>([]);
+  const [posts, setPosts] = useState<NormalizedPost[]>([]);
+  const [highlights, setHighlights] = useState<NormalizedPost[]>([]);
+  const [pagesLoading, setPagesLoading] = useState(true);
+  const [postsLoading, setPostsLoading] = useState(true);
+  const [highlightsLoading, setHighlightsLoading] = useState(true);
+  const [pagesError, setPagesError] = useState<string | null>(null);
+  const [postsError, setPostsError] = useState<string | null>(null);
+  const [highlightsError, setHighlightsError] = useState<string | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isAddingPage, setIsAddingPage] = useState(false);
+  const [addPageError, setAddPageError] = useState<string | null>(null);
+  const [deletingPageId, setDeletingPageId] = useState<string | null>(null);
+  const [isTriggeringScan, setIsTriggeringScan] = useState(false);
+  const [scanFeedback, setScanFeedback] = useState<string | null>(null);
+
+  const loadPages = useCallback(async () => {
+    setPagesLoading(true);
+    setPagesError(null);
+
+    const response = await fetchMonitoredPages();
+
+    if (response.success) {
+      setPages(response.data.map((page) => normalizePage(page)));
+    } else {
+      setPages([]);
+      setPagesError(response.error || 'Failed to load monitored pages');
+    }
+
+    setPagesLoading(false);
+  }, []);
+
+  const loadPosts = useCallback(async () => {
+    setPostsLoading(true);
+    setPostsError(null);
+
+    const response = await fetchViralPosts({
+      page: 1,
+      limit: 50,
+      sortBy: 'postedAt',
+    });
+
+    if (response.success) {
+      setPosts(response.data.map((post) => normalizePost(post)));
+    } else {
+      setPosts([]);
+      setPostsError(response.error || 'Failed to load viral posts');
+    }
+
+    setPostsLoading(false);
+  }, []);
+
+  const loadHighlights = useCallback(async () => {
+    setHighlightsLoading(true);
+    setHighlightsError(null);
+
+    const response = await fetchViralHighlights();
+
+    if (response.success) {
+      setHighlights(normalizeHighlights(response.data));
+    } else {
+      setHighlights([]);
+      setHighlightsError(response.error || 'Failed to load highlights');
+    }
+
+    setHighlightsLoading(false);
+  }, []);
+
+  const loadAllData = useCallback(async () => {
+    await Promise.all([loadPages(), loadPosts(), loadHighlights()]);
+  }, [loadHighlights, loadPages, loadPosts]);
+
+  useEffect(() => {
+    void loadAllData();
+  }, [loadAllData]);
+
+  const pageNameById = new Map(
+    pages.map((page) => [page.id, page.pageName || page.pageUrl] as const)
+  );
+
+  const handleAddPage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsAddingPage(true);
+    setAddPageError(null);
+
+    const formData = new FormData(event.currentTarget);
+    const pageUrl = String(formData.get('pageUrl') ?? '').trim();
+    const pageName = String(formData.get('pageName') ?? '').trim();
+
+    const response = await addMonitoredPage(pageUrl, pageName || undefined);
+
+    if (response.success) {
+      setIsAddModalOpen(false);
+      await loadPages();
+    } else {
+      setAddPageError(response.error || 'Failed to add monitored page');
+    }
+
+    setIsAddingPage(false);
+  };
+
+  const handleDeletePage = async (page: NormalizedPage) => {
+    const confirmed = window.confirm(`Remove ${page.pageName || page.pageUrl} from monitoring?`);
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingPageId(page.id);
+    setPagesError(null);
+
+    const response = await deleteMonitoredPage(page.id);
+
+    if (response.success) {
+      await loadPages();
+    } else {
+      setPagesError(response.error || 'Failed to delete monitored page');
+    }
+
+    setDeletingPageId(null);
+  };
+
+  const handleTriggerScan = async () => {
+    setIsTriggeringScan(true);
+    setScanFeedback(null);
+
+    const response = await triggerScan();
+
+    if (response.success) {
+      setScanFeedback(
+        response.data?.scanId
+          ? `Scan queued: ${response.data.scanId}`
+          : response.data?.id
+            ? `Scan queued: ${response.data.id}`
+            : 'Scan queued successfully'
+      );
+    } else {
+      setScanFeedback(response.error || 'Failed to trigger scan');
+    }
+
+    setIsTriggeringScan(false);
+  };
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] p-6 lg:p-8">
-      <header className="mb-8">
+      <header className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h1 className="font-display text-3xl lg:text-4xl font-medium tracking-tight text-[var(--color-text-primary)]">
+          <h1 className="font-display text-3xl font-medium tracking-tight text-[var(--color-text-primary)] lg:text-4xl">
             Organic Viral Intelligence
           </h1>
           <p className="mt-2 flex items-center gap-2 text-[var(--color-text-secondary)]">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-primary)]" />
-            Monitor Facebook pages and reels for viral organic content. Track
-            engagement metrics and discover what resonates with audiences.
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--color-primary)]" />
+            Monitor Facebook pages and reels for viral organic content. Track engagement metrics and discover what resonates with audiences.
           </p>
+          {scanFeedback ? (
+            <div className="mt-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
+              {scanFeedback}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={handleTriggerScan}
+            disabled={isTriggeringScan}
+            className="btn disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isTriggeringScan ? 'Queueing...' : 'Scan Now'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAddPageError(null);
+              setIsAddModalOpen(true);
+            }}
+            className="btn btn-primary"
+          >
+            <svg
+              className="mr-2 h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 4v16m8-8H4"
+              />
+            </svg>
+            Add Page
+          </button>
         </div>
       </header>
 
       <nav className="mb-8">
-        <div className="flex gap-1 p-1.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-subtle)] overflow-x-auto">
+        <div className="flex gap-1 overflow-x-auto rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-1.5">
           {TABS.map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`relative px-5 py-2.5 rounded-lg text-sm font-semibold whitespace-nowrap transition-all duration-200 ${
+              className={`relative rounded-lg px-5 py-2.5 text-sm font-semibold whitespace-nowrap transition-all duration-200 ${
                 activeTab === tab.key
                   ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)] shadow-[var(--shadow-glow)]'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]'
               }`}
             >
               {tab.label}
@@ -64,140 +539,291 @@ export default function OrganicViralPage() {
       </nav>
 
       <section>
-        {activeTab === 'pages' && (
-          <div className="surface p-8 lg:p-10 text-center">
-            <div className="w-14 h-14 mx-auto mb-5 rounded-2xl bg-[var(--color-primary-subtle)] flex items-center justify-center">
-              <svg
-                className="w-7 h-7 text-[var(--color-primary)]"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M17 20h5V4H2v16h5m10 0v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6m10 0H7"
-                />
-              </svg>
+        {activeTab === 'pages' ? (
+          <div className="surface p-6 lg:p-8">
+            <div className="mb-6 flex flex-col gap-4 border-b border-[var(--color-border-subtle)] pb-6 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
+                  Monitored Pages
+                </h2>
+                <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+                  Add Facebook pages, keep track of last scan times, and remove sources you no longer want to monitor.
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--color-surface-1)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
+                {pages.length} page{pages.length === 1 ? '' : 's'} connected
+              </div>
             </div>
-            <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)] mb-2">
-              Monitored Pages
-            </h2>
-            <p className="max-w-2xl mx-auto mb-6 text-[var(--color-text-secondary)]">
-              Add Facebook page URLs to start monitoring viral content
-            </p>
-            <button className="btn btn-primary">
-              <svg
-                className="w-4 h-4 mr-2"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-              Add Page
-            </button>
-          </div>
-        )}
 
-        {activeTab === 'posts' && (
+            {pagesError ? (
+              <div className="mb-6 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                {pagesError}
+              </div>
+            ) : null}
+
+            {pagesLoading ? (
+              <Spinner label="Loading monitored pages..." />
+            ) : pages.length === 0 ? (
+              <EmptyState
+                title="No monitored pages yet"
+                description="Add a Facebook page URL to start collecting organic posts and highlights."
+                action={
+                  <button type="button" onClick={() => setIsAddModalOpen(true)} className="btn btn-primary">
+                    Add your first page
+                  </button>
+                }
+              />
+            ) : (
+              <div className="grid gap-4">
+                {pages.map((page) => (
+                  <article
+                    key={page.id}
+                    className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5"
+                  >
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <h3 className="font-display text-lg font-medium text-[var(--color-text-primary)]">
+                            {page.pageName || page.pageUrl}
+                          </h3>
+                          <span className="rounded-full bg-[var(--color-primary-subtle)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-primary)]">
+                            {page.status || 'active'}
+                          </span>
+                        </div>
+                        <a
+                          href={page.pageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 block truncate text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                        >
+                          {page.pageUrl}
+                        </a>
+                        <div className="mt-4 flex flex-wrap gap-3 text-sm text-[var(--color-text-muted)]">
+                          <span>Category: {page.pageCategory || 'Unknown'}</span>
+                          <span>Followers: {formatCount(page.followerCount)}</span>
+                          <span>Last scan: {formatDate(page.lastScanAt)}</span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleDeletePage(page)}
+                        disabled={deletingPageId === page.id}
+                        className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-error)] transition-colors hover:bg-[var(--color-error-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {deletingPageId === page.id ? 'Removing...' : 'Delete'}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {activeTab === 'posts' ? (
           <div className="surface overflow-hidden">
-            <div className="px-6 py-5 border-b border-[var(--color-border-subtle)]">
+            <div className="border-b border-[var(--color-border-subtle)] px-6 py-5">
               <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
                 All Posts
               </h2>
               <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-                Scanned organic posts and reels will populate this feed once
-                monitoring starts.
+                Latest scanned posts sorted by post date.
               </p>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-[var(--color-text-muted)] border-b border-[var(--color-border)]">
-                    {POST_COLUMNS.map((column, index) => (
-                      <th
-                        key={column}
-                        className={`px-6 py-4 font-medium ${index === 0 ? '' : 'text-center'}`}
-                      >
-                        {column}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td
-                      colSpan={POST_COLUMNS.length}
-                      className="px-6 py-16 text-center text-[var(--color-text-secondary)]"
-                    >
-                      <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-[var(--color-surface-2)] flex items-center justify-center">
-                        <svg
-                          className="w-6 h-6 text-[var(--color-text-muted)]"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M9 17v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v8m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v12a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-                          />
-                        </svg>
-                      </div>
-                      <p className="font-medium text-[var(--color-text-primary)]">
-                        No posts yet
-                      </p>
-                      <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-                        Connect pages and run a scan to start collecting viral
-                        organic posts.
-                      </p>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'week' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
-            {WEEKLY_PLACEHOLDERS.map((item) => (
-              <div key={item.title} className="surface p-6">
-                <div className="w-10 h-10 mb-4 rounded-xl bg-[var(--color-secondary)]/10 text-[var(--color-secondary)] flex items-center justify-center">
-                  <svg
-                    className="w-5 h-5"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
-                    />
-                  </svg>
-                </div>
-                <h2 className="font-display text-lg font-medium text-[var(--color-text-primary)] mb-2">
-                  {item.title}
-                </h2>
-                <p className="text-[var(--color-text-secondary)]">
-                  {item.description}
-                </p>
+            {postsError ? (
+              <div className="m-6 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                {postsError}
               </div>
-            ))}
+            ) : null}
+
+            {postsLoading ? (
+              <Spinner label="Loading viral posts..." />
+            ) : posts.length === 0 ? (
+              <EmptyState
+                title="No posts yet"
+                description="Run a scan after connecting pages to populate this feed."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--color-border)] text-left text-[var(--color-text-muted)]">
+                      {POST_COLUMNS.map((column, index) => (
+                        <th
+                          key={column}
+                          className={`px-6 py-4 font-medium ${index === 0 ? '' : 'text-center'}`}
+                        >
+                          {column}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {posts.map((post) => (
+                      <tr
+                        key={post.id || `${post.pageId}-${post.postUrl}`}
+                        className="border-b border-[var(--color-border-subtle)] last:border-b-0"
+                      >
+                        <td className="px-6 py-4 align-top">
+                          <div className="flex items-start gap-4">
+                            {post.thumbnailUrl ? (
+                              <div
+                                className="h-14 w-14 flex-none rounded-xl bg-cover bg-center"
+                                style={{ backgroundImage: `url(${post.thumbnailUrl})` }}
+                              />
+                            ) : null}
+                            <div className="min-w-0">
+                              <p className="font-medium text-[var(--color-text-primary)]">
+                                {truncate(post.caption, 120)}
+                              </p>
+                              <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                                {post.pageId ? pageNameById.get(post.pageId) || post.pageId : 'Unknown page'}
+                              </p>
+                              {post.postUrl ? (
+                                <a
+                                  href={post.postUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 inline-flex text-xs font-medium text-[var(--color-primary)] hover:underline"
+                                >
+                                  Open post
+                                </a>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-center align-top text-[var(--color-text-secondary)]">
+                          {post.postType || '-'}
+                        </td>
+                        <td className="px-6 py-4 text-center align-top text-[var(--color-text-primary)]">
+                          {formatCount(post.likesCount)}
+                        </td>
+                        <td className="px-6 py-4 text-center align-top text-[var(--color-text-primary)]">
+                          {formatCount(post.commentsCount)}
+                        </td>
+                        <td className="px-6 py-4 text-center align-top text-[var(--color-text-primary)]">
+                          {formatCount(post.sharesCount)}
+                        </td>
+                        <td className="px-6 py-4 text-center align-top font-semibold text-[var(--color-primary)]">
+                          {formatScore(post.viralScore)}
+                        </td>
+                        <td className="px-6 py-4 text-center align-top text-[var(--color-text-secondary)]">
+                          {formatDate(post.postedAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        )}
+        ) : null}
+
+        {activeTab === 'week' ? (
+          highlightsLoading ? (
+            <Spinner label="Loading weekly highlights..." />
+          ) : highlights.length === 0 ? (
+            <div className="surface">
+              {highlightsError ? (
+                <div className="m-6 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                  {highlightsError}
+                </div>
+              ) : null}
+              <EmptyState
+                title="No highlights yet"
+                description="Highlights will appear here after recent posts are scanned."
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 lg:gap-6">
+              {highlights.map((highlight, index) => (
+                <article key={highlight.id || `${highlight.postUrl}-${index}`} className="surface p-6">
+                  <div className="mb-4 flex items-center justify-between">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-secondary)]/10 text-[var(--color-secondary)]">
+                      <svg
+                        className="h-5 w-5"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"
+                        />
+                      </svg>
+                    </div>
+                    <span className="rounded-full bg-[var(--color-primary-subtle)] px-3 py-1 text-xs font-semibold text-[var(--color-primary)]">
+                      #{index + 1}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-[var(--color-text-muted)]">
+                    {highlight.pageId ? pageNameById.get(highlight.pageId) || highlight.pageId : 'Unknown page'}
+                  </p>
+                  <h2 className="mt-2 font-display text-lg font-medium text-[var(--color-text-primary)]">
+                    {truncate(highlight.caption, 90)}
+                  </h2>
+
+                  <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <div className="rounded-xl bg-[var(--color-surface-1)] p-3">
+                      <p className="text-[var(--color-text-muted)]">Viral Score</p>
+                      <p className="mt-1 font-semibold text-[var(--color-primary)]">
+                        {formatScore(highlight.viralScore)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--color-surface-1)] p-3">
+                      <p className="text-[var(--color-text-muted)]">Posted</p>
+                      <p className="mt-1 font-semibold text-[var(--color-text-primary)]">
+                        {formatDate(highlight.postedAt)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--color-surface-1)] p-3">
+                      <p className="text-[var(--color-text-muted)]">Likes</p>
+                      <p className="mt-1 font-semibold text-[var(--color-text-primary)]">
+                        {formatCount(highlight.likesCount)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[var(--color-surface-1)] p-3">
+                      <p className="text-[var(--color-text-muted)]">Comments + Shares</p>
+                      <p className="mt-1 font-semibold text-[var(--color-text-primary)]">
+                        {formatCount(highlight.commentsCount + highlight.sharesCount)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {highlight.postUrl ? (
+                    <a
+                      href={highlight.postUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-5 inline-flex text-sm font-medium text-[var(--color-primary)] hover:underline"
+                    >
+                      View post
+                    </a>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          )
+        ) : null}
       </section>
+
+      {isAddModalOpen ? (
+        <AddPageModal
+          isSubmitting={isAddingPage}
+          error={addPageError}
+          onClose={() => {
+            if (!isAddingPage) {
+              setIsAddModalOpen(false);
+            }
+          }}
+          onSubmit={handleAddPage}
+        />
+      ) : null}
     </div>
   );
 }
