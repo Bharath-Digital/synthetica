@@ -39,6 +39,12 @@ name = "synthetica-api-staging"
 [env.staging.vars]
 API_VERSION = "v1"
 
+# ============================================
+# Cron Triggers (Scheduled)
+# ============================================
+[triggers]
+crons = ["0 6 * * 1"]  # Every Monday at 6:00 AM UTC
+
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "synthetica-d1-staging"

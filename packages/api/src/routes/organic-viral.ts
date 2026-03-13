@@ -98,6 +98,10 @@ function toNumber(value: unknown): number {
   return Number(value ?? 0);
 }
 
+function getNeonUrl(env: HonoEnv['Bindings']): string {
+  return env.NEON_DATABASE_URL || env.NEON_URL || '';
+}
+
 function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost {
   return {
     id: toNumber(row['id']),
@@ -170,7 +174,7 @@ app.post('/pages', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const page = await createMonitoredPage(sql, {
       id: generateId(),
       orgId: user.orgId,
@@ -197,7 +201,7 @@ app.get('/pages', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const pages = await getMonitoredPagesByOrg(sql, user.orgId);
 
     return c.json<ApiResponse<MonitoredFBPage[]>>({
@@ -226,7 +230,7 @@ app.delete('/pages/:id', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const page = await getMonitoredPageById(sql, pageId);
 
     if (!page) {
@@ -302,7 +306,7 @@ app.post('/posts/ingest', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const ingestionId = generateId();
     const normalizedPageId = body.pageId?.trim() || undefined;
 
@@ -464,7 +468,7 @@ app.get('/posts', async (c) => {
   };
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const queryOptions = {
       page: query.page,
       pageSize: query.limit,
@@ -533,7 +537,7 @@ app.get('/posts/:id', async (c) => {
   }
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const rows = await sql`
       SELECT * FROM fb_organic_posts WHERE id = ${postId}
     `;
@@ -577,7 +581,21 @@ app.post('/scan', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const { checkScanRateLimit, incrementScanCount } = await import('../services/organic-viral/rate-limiter.js');
+    const rateLimitResult = await checkScanRateLimit(c.env.SYNTHETICA_DB, user.orgId);
+
+    c.header('X-RateLimit-Limit', String(rateLimitResult.limit));
+    c.header('X-RateLimit-Reset', rateLimitResult.resetAt);
+
+    if (!rateLimitResult.allowed) {
+      c.header('X-RateLimit-Remaining', String(rateLimitResult.remaining));
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: `Rate limit exceeded. Max ${rateLimitResult.limit} on-demand scans per day. Resets at ${rateLimitResult.resetAt}`,
+      }, 429);
+    }
+
+    const sql = neon(getNeonUrl(c.env));
     const scanJob = await createScan(sql, {
       id: generateId(),
       orgId: user.orgId,
@@ -588,6 +606,9 @@ app.post('/scan', async (c) => {
       viralPostsFound: 0,
       startedAt: new Date().toISOString(),
     });
+
+    await incrementScanCount(c.env.SYNTHETICA_DB, user.orgId);
+    c.header('X-RateLimit-Remaining', String(Math.max(0, rateLimitResult.remaining - 1)));
 
     return c.json<ApiResponse<OrganicViralScan>>({
       success: true,
@@ -607,7 +628,7 @@ app.get('/scans', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const scans = await getScansByOrg(sql, user.orgId);
 
     return c.json<ApiResponse<OrganicViralScan[]>>({
@@ -632,7 +653,7 @@ app.get('/highlights', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(c.env.NEON_URL);
+    const sql = neon(getNeonUrl(c.env));
     const highlights = await getViralHighlights(sql, user.orgId, 10);
 
     return c.json<ApiResponse<FBOrganicPost[]>>({
@@ -645,6 +666,66 @@ app.get('/highlights', async (c) => {
       success: false,
       error: 'Failed to fetch viral highlights',
     }, 500);
+  }
+});
+
+// POST /cleanup - Trigger manual cleanup (admin only)
+app.post('/cleanup', async (c) => {
+  const user = c.get('user');
+  void user;
+
+  try {
+    const { runFullCleanup } = await import('../services/organic-viral/cleanup.js');
+    const neonUrl = getNeonUrl(c.env);
+    const result = await runFullCleanup(neonUrl);
+
+    return c.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error('Cleanup failed:', error);
+    return c.json({ success: false, error: 'Cleanup failed' }, 500);
+  }
+});
+
+// GET /health — Scraper health check
+app.get('/health', async (c) => {
+  try {
+    const { runHealthCheck } = await import('../services/organic-viral/health-check.js');
+    const scraperUrl = c.env.SCRAPER_ENDPOINT_URL;
+    const result = await runHealthCheck(scraperUrl);
+
+    const httpStatus = result.status === 'healthy' ? 200 : result.status === 'degraded' ? 200 : 503;
+    return c.json({ success: true, data: result }, httpStatus);
+  } catch (error) {
+    console.error('Health check failed:', error);
+    return c.json({ success: false, error: 'Health check failed' }, 500);
+  }
+});
+
+// POST /pages/:id/reactivate — Reactivate a paused/error page
+app.post('/pages/:id/reactivate', async (c) => {
+  const user = c.get('user');
+  const pageId = c.req.param('id');
+
+  try {
+    const { neon } = await import('@neondatabase/serverless');
+    const sql = neon(c.env.NEON_DATABASE_URL || c.env.NEON_URL || '');
+
+    const { getMonitoredPageById } = await import('../db/neon.js');
+    const page = await getMonitoredPageById(sql as any, pageId);
+    if (!page || page.orgId !== user.orgId) {
+      return c.json({ success: false, error: 'Page not found' }, 404);
+    }
+
+    const { reactivatePage } = await import('../services/organic-viral/page-manager.js');
+    const result = await reactivatePage(sql as any, pageId);
+
+    return c.json({ success: true, data: result });
+  } catch (error) {
+    console.error('Page reactivation failed:', error);
+    return c.json({ success: false, error: 'Reactivation failed' }, 500);
   }
 });
 
