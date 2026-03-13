@@ -365,3 +365,19 @@ export const LLM_TOKEN_COSTS: Record<string, { input: number; output: number }> 
   'gemini-1.5-pro': { input: 1.25, output: 5 },
   'gemini-1.5-flash': { input: 0.075, output: 0.3 },
 };
+
+/** Viral score formula weights */
+export const VIRAL_SCORE_WEIGHTS = {
+  likes: 1,
+  shares: 3,
+  comments: 2,
+} as const;
+
+/** Default viral score threshold for "viral" classification */
+export const VIRAL_THRESHOLD_DEFAULT = 0.05;
+
+/** Maximum posts to store per monitored page */
+export const MAX_POSTS_PER_PAGE = 200;
+
+/** Maximum on-demand scans per org per day */
+export const MAX_ON_DEMAND_SCANS_PER_DAY = 5;

@@ -20,6 +20,7 @@ import demographicsRoutes from './routes/demographics.js';
 import personasRoutes from './routes/personas.js';
 import predictionsRoutes from './routes/predictions.js';
 import adReceptionRoutes from './routes/ad-reception.js';
+import organicViralRoutes from './routes/organic-viral.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -61,6 +62,7 @@ app.use('/api/v1/demographics/*', authMiddleware);
 app.use('/api/v1/personas/*', authMiddleware);
 app.use('/api/v1/predictions/*', authMiddleware);
 app.use('/api/v1/ad-reception/*', authMiddleware);
+app.use('/api/v1/organic-viral/*', authMiddleware);
 
 // Mount routes
 app.route('/api/v1/brands', brandsRoutes);
@@ -72,6 +74,7 @@ app.route('/api/v1/demographics', demographicsRoutes);
 app.route('/api/v1/personas', personasRoutes);
 app.route('/api/v1/predictions', predictionsRoutes);
 app.route('/api/v1/ad-reception', adReceptionRoutes);
+app.route('/api/v1/organic-viral', organicViralRoutes);
 
 // 404 handler
 app.notFound((c) => {

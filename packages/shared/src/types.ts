@@ -491,3 +491,109 @@ export interface JWTPayload {
   iat: number;
   exp: number;
 }
+
+// ============================================
+// Organic Viral Scrape List Types
+// ============================================
+
+/** Status of a monitored Facebook page */
+export type MonitoredPageStatus = 'active' | 'paused' | 'error' | 'limited_access';
+
+/** Facebook post types */
+export type FBPostType = 'reel' | 'video' | 'photo' | 'text' | 'link' | 'carousel';
+
+/** Scan types */
+export type ViralScanType = 'weekly' | 'on_demand' | 'initial';
+
+/** Scan status */
+export type ViralScanStatus = 'queued' | 'running' | 'completed' | 'failed';
+
+/** Monitored Facebook page */
+export interface MonitoredFBPage {
+  id: string;
+  orgId: string;
+  pageUrl: string;
+  pageName: string | null;
+  pageCategory: string | null;
+  followerCount: number | null;
+  status: MonitoredPageStatus;
+  errorCount: number;
+  lastScanAt: string | null;
+  lastScanPostCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Facebook organic post with engagement data */
+export interface FBOrganicPost {
+  id: number;
+  orgId: string;
+  pageId: string;
+  fbPostId: string | null;
+  postUrl: string;
+  postType: FBPostType;
+  caption: string | null;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  viralScore: number;
+  rawEngagement: number;
+  videoDurationSec: number | null;
+  thumbnailUrl: string | null;
+  r2ThumbnailKey: string | null;
+  postedAt: string | null;
+  scrapedAt: string;
+  scanId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Organic viral scan record */
+export interface OrganicViralScan {
+  id: string;
+  orgId: string;
+  scanType: ViralScanType;
+  status: ViralScanStatus;
+  pagesScanned: number;
+  newPostsFound: number;
+  viralPostsFound: number;
+  viralThreshold: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+/** Input for adding a monitored page */
+export interface AddMonitoredPageInput {
+  pageUrl: string;
+  pageName?: string;
+  pageCategory?: string;
+}
+
+/** Input for ingesting individual post URLs */
+export interface IngestPostsInput {
+  urls: string[];
+  pageId?: string;
+}
+
+/** Query options for listing posts */
+export interface ListPostsOptions {
+  page?: number;
+  limit?: number;
+  sortBy?: 'viral_score' | 'posted_at' | 'likes_count' | 'shares_count' | 'comments_count';
+  sortOrder?: 'asc' | 'desc';
+  postType?: FBPostType;
+  pageId?: string;
+  minViralScore?: number;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+/** Viral score calculation utilities */
+export interface ViralScoreInput {
+  likes: number;
+  shares: number;
+  comments: number;
+  followers: number | null;
+}

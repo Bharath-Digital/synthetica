@@ -604,4 +604,648 @@ export function createNeonClient(connectionString: string) {
   };
 }
 
+type NeonParam = string | number | boolean | null;
+
+export interface MonitoredFBPage {
+  id: string;
+  orgId: string;
+  pageUrl: string;
+  pageName: string | null;
+  pageCategory: string | null;
+  followerCount: number | null;
+  status: string;
+  errorCount: number;
+  lastScanAt: string | null;
+  lastScanPostCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateMonitoredFBPageInput {
+  id: string;
+  orgId: string;
+  pageUrl: string;
+  pageName?: string | null;
+  pageCategory?: string | null;
+  followerCount?: number | null;
+  status?: string;
+  errorCount?: number;
+  lastScanAt?: string | null;
+  lastScanPostCount?: number;
+}
+
+export interface UpdateMonitoredFBPageInput {
+  orgId?: string;
+  pageUrl?: string;
+  pageName?: string | null;
+  pageCategory?: string | null;
+  followerCount?: number | null;
+  status?: string;
+  errorCount?: number;
+  lastScanAt?: string | null;
+  lastScanPostCount?: number;
+}
+
+export interface FBOrganicPost {
+  id: number;
+  orgId: string;
+  pageId: string;
+  fbPostId: string | null;
+  postUrl: string;
+  postType: string;
+  caption: string | null;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  viralScore: number;
+  rawEngagement: number;
+  videoDurationSec: number | null;
+  thumbnailUrl: string | null;
+  r2ThumbnailKey: string | null;
+  postedAt: string | null;
+  scrapedAt: string;
+  scanId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFBOrganicPostInput {
+  orgId: string;
+  pageId: string;
+  fbPostId?: string | null;
+  postUrl: string;
+  postType: string;
+  caption?: string | null;
+  likesCount?: number;
+  commentsCount?: number;
+  sharesCount?: number;
+  viralScore?: number;
+  rawEngagement?: number;
+  videoDurationSec?: number | null;
+  thumbnailUrl?: string | null;
+  r2ThumbnailKey?: string | null;
+  postedAt?: string | null;
+  scrapedAt?: string;
+  scanId?: string | null;
+}
+
+export interface OrganicViralScan {
+  id: string;
+  orgId: string;
+  scanType: string;
+  status: string;
+  pagesScanned: number;
+  newPostsFound: number;
+  viralPostsFound: number;
+  viralThreshold: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface CreateOrganicViralScanInput {
+  id: string;
+  orgId: string;
+  scanType: string;
+  status?: string;
+  pagesScanned?: number;
+  newPostsFound?: number;
+  viralPostsFound?: number;
+  viralThreshold?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  error?: string | null;
+}
+
+export interface UpdateOrganicViralScanInput {
+  status?: string;
+  pagesScanned?: number;
+  newPostsFound?: number;
+  viralPostsFound?: number;
+  viralThreshold?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  error?: string | null;
+}
+
+export interface FBPostQueryOptions {
+  page?: number;
+  pageSize?: number;
+  postType?: string;
+  minViralScore?: number;
+  scanId?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sortBy?: 'postedAt' | 'scrapedAt' | 'viralScore' | 'rawEngagement' | 'likesCount' | 'commentsCount' | 'sharesCount' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface PaginatedFBPosts {
+  posts: FBOrganicPost[];
+  total: number;
+}
+
+const FB_POST_SORT_COLUMNS = {
+  postedAt: 'posted_at',
+  scrapedAt: 'scraped_at',
+  viralScore: 'viral_score',
+  rawEngagement: 'raw_engagement',
+  likesCount: 'likes_count',
+  commentsCount: 'comments_count',
+  sharesCount: 'shares_count',
+  createdAt: 'created_at',
+} as const;
+
+function toNullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function toNullableNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function toNumber(value: unknown): number {
+  return Number(value ?? 0);
+}
+
+function mapMonitoredFBPage(row: Record<string, unknown>): MonitoredFBPage {
+  return {
+    id: String(row['id']),
+    orgId: String(row['org_id']),
+    pageUrl: String(row['page_url']),
+    pageName: toNullableString(row['page_name']),
+    pageCategory: toNullableString(row['page_category']),
+    followerCount: toNullableNumber(row['follower_count']),
+    status: String(row['status'] ?? 'active'),
+    errorCount: toNumber(row['error_count']),
+    lastScanAt: toNullableString(row['last_scan_at']),
+    lastScanPostCount: toNumber(row['last_scan_post_count']),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost {
+  return {
+    id: toNumber(row['id']),
+    orgId: String(row['org_id']),
+    pageId: String(row['page_id']),
+    fbPostId: toNullableString(row['fb_post_id']),
+    postUrl: String(row['post_url']),
+    postType: String(row['post_type']),
+    caption: toNullableString(row['caption']),
+    likesCount: toNumber(row['likes_count']),
+    commentsCount: toNumber(row['comments_count']),
+    sharesCount: toNumber(row['shares_count']),
+    viralScore: Number(row['viral_score'] ?? 0),
+    rawEngagement: toNumber(row['raw_engagement']),
+    videoDurationSec: toNullableNumber(row['video_duration_sec']),
+    thumbnailUrl: toNullableString(row['thumbnail_url']),
+    r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
+    postedAt: toNullableString(row['posted_at']),
+    scrapedAt: String(row['scraped_at']),
+    scanId: toNullableString(row['scan_id']),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+function mapOrganicViralScan(row: Record<string, unknown>): OrganicViralScan {
+  return {
+    id: String(row['id']),
+    orgId: String(row['org_id']),
+    scanType: String(row['scan_type']),
+    status: String(row['status'] ?? 'queued'),
+    pagesScanned: toNumber(row['pages_scanned']),
+    newPostsFound: toNumber(row['new_posts_found']),
+    viralPostsFound: toNumber(row['viral_posts_found']),
+    viralThreshold: Number(row['viral_threshold'] ?? 0),
+    startedAt: toNullableString(row['started_at']),
+    completedAt: toNullableString(row['completed_at']),
+    error: toNullableString(row['error']),
+    createdAt: String(row['created_at']),
+  };
+}
+
+function buildFBPostQueryParts(
+  baseColumn: 'org_id' | 'page_id',
+  baseValue: string,
+  options?: FBPostQueryOptions
+): {
+  whereClause: string;
+  values: NeonParam[];
+  page: number;
+  pageSize: number;
+  orderBy: string;
+} {
+  const conditions: string[] = [`${baseColumn} = $1`];
+  const values: NeonParam[] = [baseValue];
+
+  if (options?.postType) {
+    values.push(options.postType);
+    conditions.push(`post_type = $${values.length}`);
+  }
+
+  if (options?.minViralScore !== undefined) {
+    values.push(options.minViralScore);
+    conditions.push(`viral_score >= $${values.length}`);
+  }
+
+  if (options?.scanId) {
+    values.push(options.scanId);
+    conditions.push(`scan_id = $${values.length}`);
+  }
+
+  if (options?.dateFrom) {
+    values.push(options.dateFrom);
+    conditions.push(`posted_at >= $${values.length}`);
+  }
+
+  if (options?.dateTo) {
+    values.push(options.dateTo);
+    conditions.push(`posted_at <= $${values.length}`);
+  }
+
+  if (options?.search) {
+    values.push(`%${options.search}%`);
+    conditions.push(`caption ILIKE $${values.length}`);
+  }
+
+  const sortBy = options?.sortBy ?? 'postedAt';
+  const sortColumn = FB_POST_SORT_COLUMNS[sortBy] ?? FB_POST_SORT_COLUMNS.postedAt;
+  const sortOrder = options?.sortOrder === 'asc' ? 'ASC' : 'DESC';
+  const page = Math.max(1, options?.page ?? 1);
+  const pageSize = Math.max(1, Math.min(100, options?.pageSize ?? 20));
+
+  return {
+    whereClause: conditions.join(' AND '),
+    values,
+    page,
+    pageSize,
+    orderBy: `${sortColumn} ${sortOrder} NULLS LAST, id DESC`,
+  };
+}
+
+export async function createMonitoredPage(
+  sql: NeonQueryFunction<false, false>,
+  page: CreateMonitoredFBPageInput
+): Promise<MonitoredFBPage> {
+  const rows = await sql`
+    INSERT INTO monitored_fb_pages (
+      id, org_id, page_url, page_name, page_category, follower_count,
+      status, error_count, last_scan_at, last_scan_post_count
+    )
+    VALUES (
+      ${page.id}, ${page.orgId}, ${page.pageUrl}, ${page.pageName ?? null},
+      ${page.pageCategory ?? null}, ${page.followerCount ?? null},
+      ${page.status ?? 'active'}, ${page.errorCount ?? 0},
+      ${page.lastScanAt ?? null}, ${page.lastScanPostCount ?? 0}
+    )
+    RETURNING *
+  `;
+
+  return mapMonitoredFBPage(rows[0] as Record<string, unknown>);
+}
+
+export async function getMonitoredPagesByOrg(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string
+): Promise<MonitoredFBPage[]> {
+  const rows = await sql`
+    SELECT * FROM monitored_fb_pages
+    WHERE org_id = ${orgId}
+    ORDER BY created_at DESC
+  `;
+
+  return rows.map((row) => mapMonitoredFBPage(row as Record<string, unknown>));
+}
+
+export async function getMonitoredPageById(
+  sql: NeonQueryFunction<false, false>,
+  id: string
+): Promise<MonitoredFBPage | null> {
+  const rows = await sql`
+    SELECT * FROM monitored_fb_pages
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+
+  const row = rows[0];
+  return row ? mapMonitoredFBPage(row as Record<string, unknown>) : null;
+}
+
+export async function deleteMonitoredPage(
+  sql: NeonQueryFunction<false, false>,
+  id: string
+): Promise<void> {
+  await sql`
+    DELETE FROM monitored_fb_pages
+    WHERE id = ${id}
+  `;
+}
+
+export async function updateMonitoredPage(
+  sql: NeonQueryFunction<false, false>,
+  id: string,
+  updates: UpdateMonitoredFBPageInput
+): Promise<MonitoredFBPage | null> {
+  const setClauses: string[] = ['updated_at = NOW()'];
+  const values: NeonParam[] = [];
+
+  if (updates.orgId !== undefined) {
+    values.push(updates.orgId);
+    setClauses.push(`org_id = $${values.length}`);
+  }
+  if (updates.pageUrl !== undefined) {
+    values.push(updates.pageUrl);
+    setClauses.push(`page_url = $${values.length}`);
+  }
+  if (updates.pageName !== undefined) {
+    values.push(updates.pageName);
+    setClauses.push(`page_name = $${values.length}`);
+  }
+  if (updates.pageCategory !== undefined) {
+    values.push(updates.pageCategory);
+    setClauses.push(`page_category = $${values.length}`);
+  }
+  if (updates.followerCount !== undefined) {
+    values.push(updates.followerCount);
+    setClauses.push(`follower_count = $${values.length}`);
+  }
+  if (updates.status !== undefined) {
+    values.push(updates.status);
+    setClauses.push(`status = $${values.length}`);
+  }
+  if (updates.errorCount !== undefined) {
+    values.push(updates.errorCount);
+    setClauses.push(`error_count = $${values.length}`);
+  }
+  if (updates.lastScanAt !== undefined) {
+    values.push(updates.lastScanAt);
+    setClauses.push(`last_scan_at = $${values.length}`);
+  }
+  if (updates.lastScanPostCount !== undefined) {
+    values.push(updates.lastScanPostCount);
+    setClauses.push(`last_scan_post_count = $${values.length}`);
+  }
+
+  if (values.length === 0) {
+    return getMonitoredPageById(sql, id);
+  }
+
+  values.push(id);
+  const rows = await sql(
+    `UPDATE monitored_fb_pages
+     SET ${setClauses.join(', ')}
+     WHERE id = $${values.length}
+     RETURNING *`,
+    values
+  );
+
+  const row = rows[0];
+  return row ? mapMonitoredFBPage(row as Record<string, unknown>) : null;
+}
+
+export async function createFBPost(
+  sql: NeonQueryFunction<false, false>,
+  post: CreateFBOrganicPostInput
+): Promise<FBOrganicPost> {
+  const rows = await sql`
+    INSERT INTO fb_organic_posts (
+      org_id, page_id, fb_post_id, post_url, post_type, caption,
+      likes_count, comments_count, shares_count, viral_score, raw_engagement,
+      video_duration_sec, thumbnail_url, r2_thumbnail_key, posted_at, scraped_at, scan_id
+    )
+    VALUES (
+      ${post.orgId}, ${post.pageId}, ${post.fbPostId ?? null}, ${post.postUrl}, ${post.postType},
+      ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.commentsCount ?? 0},
+      ${post.sharesCount ?? 0}, ${post.viralScore ?? 0}, ${post.rawEngagement ?? 0},
+      ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null},
+      ${post.postedAt ?? null}, ${post.scrapedAt ?? new Date().toISOString()}, ${post.scanId ?? null}
+    )
+    RETURNING *
+  `;
+
+  return mapFBOrganicPost(rows[0] as Record<string, unknown>);
+}
+
+export async function upsertFBPost(
+  sql: NeonQueryFunction<false, false>,
+  post: CreateFBOrganicPostInput
+): Promise<FBOrganicPost> {
+  const rows = await sql`
+    INSERT INTO fb_organic_posts (
+      org_id, page_id, fb_post_id, post_url, post_type, caption,
+      likes_count, comments_count, shares_count, viral_score, raw_engagement,
+      video_duration_sec, thumbnail_url, r2_thumbnail_key, posted_at, scraped_at, scan_id
+    )
+    VALUES (
+      ${post.orgId}, ${post.pageId}, ${post.fbPostId ?? null}, ${post.postUrl}, ${post.postType},
+      ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.commentsCount ?? 0},
+      ${post.sharesCount ?? 0}, ${post.viralScore ?? 0}, ${post.rawEngagement ?? 0},
+      ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null},
+      ${post.postedAt ?? null}, ${post.scrapedAt ?? new Date().toISOString()}, ${post.scanId ?? null}
+    )
+    ON CONFLICT (post_url) DO UPDATE SET
+      org_id = EXCLUDED.org_id,
+      page_id = EXCLUDED.page_id,
+      fb_post_id = EXCLUDED.fb_post_id,
+      post_type = EXCLUDED.post_type,
+      caption = EXCLUDED.caption,
+      likes_count = EXCLUDED.likes_count,
+      comments_count = EXCLUDED.comments_count,
+      shares_count = EXCLUDED.shares_count,
+      viral_score = EXCLUDED.viral_score,
+      raw_engagement = EXCLUDED.raw_engagement,
+      video_duration_sec = EXCLUDED.video_duration_sec,
+      thumbnail_url = EXCLUDED.thumbnail_url,
+      r2_thumbnail_key = EXCLUDED.r2_thumbnail_key,
+      posted_at = EXCLUDED.posted_at,
+      scraped_at = EXCLUDED.scraped_at,
+      scan_id = EXCLUDED.scan_id,
+      updated_at = NOW()
+    RETURNING *
+  `;
+
+  return mapFBOrganicPost(rows[0] as Record<string, unknown>);
+}
+
+export async function getFBPostsByOrg(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string,
+  options?: FBPostQueryOptions
+): Promise<PaginatedFBPosts> {
+  const { whereClause, values, page, pageSize, orderBy } = buildFBPostQueryParts('org_id', orgId, options);
+  const offset = (page - 1) * pageSize;
+
+  const countRows = await sql(
+    `SELECT COUNT(*) as count
+     FROM fb_organic_posts
+     WHERE ${whereClause}`,
+    values
+  );
+
+  const rows = await sql(
+    `SELECT *
+     FROM fb_organic_posts
+     WHERE ${whereClause}
+     ORDER BY ${orderBy}
+     LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    [...values, pageSize, offset]
+  );
+
+  return {
+    posts: rows.map((row) => mapFBOrganicPost(row as Record<string, unknown>)),
+    total: toNumber(countRows[0]?.['count']),
+  };
+}
+
+export async function getFBPostsByPage(
+  sql: NeonQueryFunction<false, false>,
+  pageId: string,
+  options?: FBPostQueryOptions
+): Promise<PaginatedFBPosts> {
+  const { whereClause, values, page, pageSize, orderBy } = buildFBPostQueryParts('page_id', pageId, options);
+  const offset = (page - 1) * pageSize;
+
+  const countRows = await sql(
+    `SELECT COUNT(*) as count
+     FROM fb_organic_posts
+     WHERE ${whereClause}`,
+    values
+  );
+
+  const rows = await sql(
+    `SELECT *
+     FROM fb_organic_posts
+     WHERE ${whereClause}
+     ORDER BY ${orderBy}
+     LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    [...values, pageSize, offset]
+  );
+
+  return {
+    posts: rows.map((row) => mapFBOrganicPost(row as Record<string, unknown>)),
+    total: toNumber(countRows[0]?.['count']),
+  };
+}
+
+export async function getViralHighlights(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string,
+  limit: number = 10
+): Promise<FBOrganicPost[]> {
+  const safeLimit = Math.max(1, Math.min(100, limit));
+  const rows = await sql`
+    SELECT *
+    FROM fb_organic_posts
+    WHERE org_id = ${orgId}
+      AND posted_at >= NOW() - INTERVAL '7 days'
+    ORDER BY viral_score DESC NULLS LAST, posted_at DESC
+    LIMIT ${safeLimit}
+  `;
+
+  return rows.map((row) => mapFBOrganicPost(row as Record<string, unknown>));
+}
+
+export async function createScan(
+  sql: NeonQueryFunction<false, false>,
+  scan: CreateOrganicViralScanInput
+): Promise<OrganicViralScan> {
+  const rows = await sql`
+    INSERT INTO organic_viral_scans (
+      id, org_id, scan_type, status, pages_scanned, new_posts_found,
+      viral_posts_found, viral_threshold, started_at, completed_at, error
+    )
+    VALUES (
+      ${scan.id}, ${scan.orgId}, ${scan.scanType}, ${scan.status ?? 'queued'},
+      ${scan.pagesScanned ?? 0}, ${scan.newPostsFound ?? 0}, ${scan.viralPostsFound ?? 0},
+      ${scan.viralThreshold ?? 0.05}, ${scan.startedAt ?? null}, ${scan.completedAt ?? null},
+      ${scan.error ?? null}
+    )
+    RETURNING *
+  `;
+
+  return mapOrganicViralScan(rows[0] as Record<string, unknown>);
+}
+
+export async function updateScan(
+  sql: NeonQueryFunction<false, false>,
+  id: string,
+  updates: UpdateOrganicViralScanInput
+): Promise<OrganicViralScan | null> {
+  const setClauses: string[] = [];
+  const values: NeonParam[] = [];
+
+  if (updates.status !== undefined) {
+    values.push(updates.status);
+    setClauses.push(`status = $${values.length}`);
+  }
+  if (updates.pagesScanned !== undefined) {
+    values.push(updates.pagesScanned);
+    setClauses.push(`pages_scanned = $${values.length}`);
+  }
+  if (updates.newPostsFound !== undefined) {
+    values.push(updates.newPostsFound);
+    setClauses.push(`new_posts_found = $${values.length}`);
+  }
+  if (updates.viralPostsFound !== undefined) {
+    values.push(updates.viralPostsFound);
+    setClauses.push(`viral_posts_found = $${values.length}`);
+  }
+  if (updates.viralThreshold !== undefined) {
+    values.push(updates.viralThreshold);
+    setClauses.push(`viral_threshold = $${values.length}`);
+  }
+  if (updates.startedAt !== undefined) {
+    values.push(updates.startedAt);
+    setClauses.push(`started_at = $${values.length}`);
+  }
+  if (updates.completedAt !== undefined) {
+    values.push(updates.completedAt);
+    setClauses.push(`completed_at = $${values.length}`);
+  }
+  if (updates.error !== undefined) {
+    values.push(updates.error);
+    setClauses.push(`error = $${values.length}`);
+  }
+
+  if (setClauses.length === 0) {
+    const rows = await sql`
+      SELECT * FROM organic_viral_scans
+      WHERE id = ${id}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    return row ? mapOrganicViralScan(row as Record<string, unknown>) : null;
+  }
+
+  values.push(id);
+  const rows = await sql(
+    `UPDATE organic_viral_scans
+     SET ${setClauses.join(', ')}
+     WHERE id = $${values.length}
+     RETURNING *`,
+    values
+  );
+
+  const row = rows[0];
+  return row ? mapOrganicViralScan(row as Record<string, unknown>) : null;
+}
+
+export async function getScansByOrg(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string
+): Promise<OrganicViralScan[]> {
+  const rows = await sql`
+    SELECT * FROM organic_viral_scans
+    WHERE org_id = ${orgId}
+    ORDER BY created_at DESC
+  `;
+
+  return rows.map((row) => mapOrganicViralScan(row as Record<string, unknown>));
+}
+
 export type NeonClient = ReturnType<typeof createNeonClient>;
