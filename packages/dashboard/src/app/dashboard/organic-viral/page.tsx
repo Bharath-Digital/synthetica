@@ -8,8 +8,10 @@ import {
   fetchViralHighlights,
   fetchViralPosts,
   ingestPostUrls,
+  ingestScreenshot,
   triggerScan,
   type IngestResult,
+  type ScreenshotIngestResult,
   type OrganicViralHighlight,
   type OrganicViralMonitoredPage,
   type OrganicViralPost,
@@ -346,6 +348,9 @@ export default function OrganicViralPage() {
   const [isIngesting, setIsIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const [ingestResult, setIngestResult] = useState<IngestResult | null>(null);
+  const [screenshotResults, setScreenshotResults] = useState<ScreenshotIngestResult[]>([]);
+  const [screenshotProcessing, setScreenshotProcessing] = useState(0);
+  const [screenshotTotal, setScreenshotTotal] = useState(0);
 
   const loadPages = useCallback(async () => {
     setPagesLoading(true);
@@ -878,6 +883,108 @@ export default function OrganicViralPage() {
               </button>
             </div>
 
+            {/* Screenshot Upload Section */}
+            <div className="mb-6">
+              <label className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
+                📸 Upload Screenshots
+              </label>
+              <div
+                className="relative rounded-xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-surface-1)] p-6 text-center transition-colors hover:border-[var(--color-primary)]"
+                onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-[var(--color-primary)]'); }}
+                onDragLeave={(e) => { e.currentTarget.classList.remove('border-[var(--color-primary)]'); }}
+                onDrop={async (e) => {
+                  e.preventDefault();
+                  e.currentTarget.classList.remove('border-[var(--color-primary)]');
+                  const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+                  if (files.length === 0) return;
+                  setScreenshotTotal(files.length);
+                  setScreenshotProcessing(0);
+                  setScreenshotResults([]);
+                  setIngestError(null);
+                  setIsIngesting(true);
+                  const results: ScreenshotIngestResult[] = [];
+                  for (let i = 0; i < files.length; i++) {
+                    setScreenshotProcessing(i + 1);
+                    const res = await ingestScreenshot(files[i]);
+                    if (res.success) results.push(res.data);
+                  }
+                  setScreenshotResults(results);
+                  setIsIngesting(false);
+                  if (results.length > 0) { void loadPages(); void loadPosts(); }
+                }}
+              >
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length === 0) return;
+                    setScreenshotTotal(files.length);
+                    setScreenshotProcessing(0);
+                    setScreenshotResults([]);
+                    setIngestError(null);
+                    setIsIngesting(true);
+                    const results: ScreenshotIngestResult[] = [];
+                    for (let i = 0; i < files.length; i++) {
+                      setScreenshotProcessing(i + 1);
+                      const res = await ingestScreenshot(files[i]);
+                      if (res.success) results.push(res.data);
+                    }
+                    setScreenshotResults(results);
+                    setIsIngesting(false);
+                    if (results.length > 0) { void loadPages(); void loadPosts(); }
+                  }}
+                />
+                {screenshotProcessing > 0 && isIngesting ? (
+                  <div className="text-sm text-[var(--color-text-secondary)]">
+                    <div className="mb-2 h-5 w-5 mx-auto animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
+                    Processing screenshot {screenshotProcessing}/{screenshotTotal}...
+                  </div>
+                ) : (
+                  <>
+                    <svg className="mx-auto h-10 w-10 text-[var(--color-text-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+                      Drop screenshots here or click to upload
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                      AI extracts page name, engagement & caption automatically
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {screenshotResults.length > 0 ? (
+                <div className="mt-3 space-y-2">
+                  {screenshotResults.map((r, i) => (
+                    <div key={i} className="rounded-lg bg-[var(--color-success-subtle,#ecfdf5)] border border-[var(--color-success,#10b981)] p-3 text-sm">
+                      <p className="font-medium text-[var(--color-success,#10b981)]">
+                        ✅ {r.page.pageName || r.extracted.pageName}
+                        {r.page.isNew ? ' (new page added)' : ''}
+                      </p>
+                      <p className="mt-1 text-[var(--color-text-secondary)]">
+                        👍 {r.extracted.likes.toLocaleString()} · 💬 {r.extracted.comments.toLocaleString()} · 🔄 {r.extracted.shares.toLocaleString()}
+                      </p>
+                      {r.extracted.caption ? (
+                        <p className="mt-1 text-xs text-[var(--color-text-muted)] truncate">
+                          {r.extracted.caption.slice(0, 100)}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="relative mb-6 flex items-center">
+              <div className="flex-grow border-t border-[var(--color-border-subtle)]"></div>
+              <span className="mx-4 flex-shrink text-xs text-[var(--color-text-muted)] uppercase">or paste URLs</span>
+              <div className="flex-grow border-t border-[var(--color-border-subtle)]"></div>
+            </div>
+
             <form onSubmit={async (e: FormEvent<HTMLFormElement>) => {
               e.preventDefault();
               setIngestError(null);
@@ -901,7 +1008,6 @@ export default function OrganicViralPage() {
 
               if (response.success) {
                 setIngestResult(response.data);
-                // Refresh pages list in case new pages were auto-detected
                 void loadPages();
                 void loadPosts();
               } else {
@@ -917,14 +1023,13 @@ export default function OrganicViralPage() {
                 <textarea
                   id="urls"
                   name="urls"
-                  rows={8}
-                  placeholder={`Paste one URL per line:\nhttps://www.facebook.com/reel/1412531767206466\nhttps://www.facebook.com/reel/1964087694451866\n...`}
-                  required
+                  rows={5}
+                  placeholder={`https://www.facebook.com/reel/1412531767206466\nhttps://www.facebook.com/reel/1964087694451866\n...`}
                   className="input font-mono text-sm"
                   style={{ resize: 'vertical' }}
                 />
                 <p className="mt-2 text-xs text-[var(--color-text-muted)]">
-                  Pages will be auto-detected from the URLs and added to your monitored list.
+                  Pages are auto-detected and added to your monitored list.
                 </p>
               </div>
 
@@ -960,7 +1065,7 @@ export default function OrganicViralPage() {
                   disabled={isIngesting}
                   className="btn flex-1"
                 >
-                  {ingestResult ? 'Close' : 'Cancel'}
+                  {ingestResult || screenshotResults.length > 0 ? 'Done' : 'Cancel'}
                 </button>
                 {!ingestResult ? (
                   <button

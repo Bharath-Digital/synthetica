@@ -573,6 +573,47 @@ export async function ingestPostUrls(
   });
 }
 
+export interface ScreenshotIngestResult {
+  extracted: {
+    pageName: string;
+    caption: string;
+    likes: number;
+    comments: number;
+    shares: number;
+    postType: string;
+    postedAgo: string;
+  };
+  page: {
+    id: string;
+    pageName: string | null;
+    pageUrl: string;
+    isNew: boolean;
+  };
+  post: OrganicViralPost;
+}
+
+export async function ingestScreenshot(
+  file: File,
+): Promise<ApiResponse<ScreenshotIngestResult>> {
+  const formData = new FormData();
+  formData.append('screenshot', file);
+
+  // Can't use fetchApi directly since it sets Content-Type to application/json
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || '';
+  const token = (await import('./supabase')).supabase.auth.getSession()
+    .then((s) => s.data?.session?.access_token || '');
+
+  const response = await fetch(`${apiUrl}/api/v1/organic-viral/posts/ingest-screenshot`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${await token}`,
+    },
+    body: formData,
+  });
+
+  return response.json() as Promise<ApiResponse<ScreenshotIngestResult>>;
+}
+
 // ============================================
 // Creative API
 // ============================================

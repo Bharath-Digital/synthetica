@@ -13,6 +13,7 @@ import {
   deleteMonitoredPage,
   getFBPostsByOrg,
   getFBPostsByPage,
+  upsertFBPost,
   getViralHighlights,
   createScan,
   getScansByOrg,
@@ -736,10 +737,11 @@ app.post('/scan', async (c) => {
       data: scanJob,
     }, 202);
   } catch (error) {
-    console.error('Error triggering organic viral scan:', error);
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.error('Error triggering organic viral scan:', errMsg, error);
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Failed to trigger scan',
+      error: `Failed to trigger scan: ${errMsg}`,
     }, 500);
   }
 });
@@ -768,6 +770,208 @@ app.get('/scans', async (c) => {
 // ============================================
 // Highlights
 // ============================================
+
+// POST /api/v1/organic-viral/posts/ingest-screenshot - Extract post data from screenshot using AI vision
+app.post('/posts/ingest-screenshot', async (c) => {
+  const user = c.get('user');
+
+  try {
+    const formData = await c.req.formData();
+    const file = formData.get('screenshot');
+
+    if (!file || typeof file === 'string') {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'No screenshot file provided',
+      }, 400);
+    }
+
+    const uploadedFile = file as unknown as { type: string; size: number; arrayBuffer(): Promise<ArrayBuffer> };
+
+    // Validate file type
+    if (!uploadedFile.type.startsWith('image/')) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'File must be an image (PNG, JPG, etc.)',
+      }, 400);
+    }
+
+    // Validate file size (max 10MB)
+    if (uploadedFile.size > 10 * 1024 * 1024) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'File too large (max 10MB)',
+      }, 400);
+    }
+
+    // Convert to base64
+    const arrayBuffer = await uploadedFile.arrayBuffer();
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+    const dataUrl = `data:${uploadedFile.type};base64,${base64}`;
+
+    // Use OpenAI Vision to extract post data
+    const apiKey = c.env.OPENAI_API_KEY || c.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'No AI API key configured',
+      }, 500);
+    }
+
+    const isAnthropic = !c.env.OPENAI_API_KEY && !!c.env.ANTHROPIC_API_KEY;
+
+    let extractedData: {
+      pageName: string;
+      caption: string;
+      likes: number;
+      comments: number;
+      shares: number;
+      postType: string;
+      postedAgo: string;
+    };
+
+    if (isAnthropic) {
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'claude-haiku-4-5',
+          max_tokens: 500,
+          messages: [{
+            role: 'user',
+            content: [
+              {
+                type: 'image',
+                source: { type: 'base64', media_type: uploadedFile.type, data: base64 },
+              },
+              {
+                type: 'text',
+                text: `Extract Facebook/Instagram post data from this screenshot. Return ONLY valid JSON, no other text:
+{"pageName":"exact page name shown","caption":"post caption text (first 200 chars)","likes":0,"comments":0,"shares":0,"postType":"photo|video|reel|text|link","postedAgo":"e.g. 3d, 1d, 5h"}
+For engagement numbers: convert K to thousands (5.2K=5200), M to millions. If a field is not visible, use 0 or empty string.`,
+              },
+            ],
+          }],
+        }),
+      });
+
+      const result = await response.json() as { content?: Array<{ text?: string }> };
+      const text = result.content?.[0]?.text ?? '{}';
+      extractedData = JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
+    } else {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          max_tokens: 500,
+          messages: [{
+            role: 'user',
+            content: [
+              {
+                type: 'image_url',
+                image_url: { url: dataUrl, detail: 'low' },
+              },
+              {
+                type: 'text',
+                text: `Extract Facebook/Instagram post data from this screenshot. Return ONLY valid JSON, no other text:
+{"pageName":"exact page name shown","caption":"post caption text (first 200 chars)","likes":0,"comments":0,"shares":0,"postType":"photo|video|reel|text|link","postedAgo":"e.g. 3d, 1d, 5h"}
+For engagement numbers: convert K to thousands (5.2K=5200), M to millions. If a field is not visible, use 0 or empty string.`,
+              },
+            ],
+          }],
+        }),
+      });
+
+      const result = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
+      const text = result.choices?.[0]?.message?.content ?? '{}';
+      extractedData = JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
+    }
+
+    if (!extractedData.pageName) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Could not extract page name from screenshot',
+      }, 422);
+    }
+
+    // Create or find the monitored page
+    const sql = createSql(c.env);
+    const pageUrl = `https://www.facebook.com/${encodeURIComponent(extractedData.pageName.replace(/\s+/g, ''))}`;
+    const normalizedPageUrl = normalizeFBUrl(pageUrl);
+
+    const existingPages = await getMonitoredPagesByOrg(sql, user.orgId);
+    let page = existingPages.find((p) => normalizeFBUrl(p.pageUrl) === normalizedPageUrl);
+
+    if (!page) {
+      page = await createMonitoredPage(sql, {
+        id: generateId(),
+        orgId: user.orgId,
+        pageUrl: normalizedPageUrl,
+        pageName: extractedData.pageName,
+      });
+      console.log(`[organic-viral] Auto-created page from screenshot: ${extractedData.pageName}`);
+    }
+
+    // Calculate viral score
+    const { calculateViralScore } = await import('../services/organic-viral/viral-scorer.js');
+    const scoreResult = calculateViralScore({
+      likes: extractedData.likes,
+      comments: extractedData.comments,
+      shares: extractedData.shares,
+      followers: page.followerCount ?? null,
+    });
+
+    // Create the post record
+    const postUrl = `https://www.facebook.com/${encodeURIComponent(extractedData.pageName.replace(/\s+/g, ''))}/posts/screenshot-${Date.now()}`;
+    const post = await upsertFBPost(sql, {
+      orgId: user.orgId,
+      pageId: page.id,
+      postUrl,
+      postType: extractedData.postType || 'photo',
+      caption: extractedData.caption || null,
+      likesCount: extractedData.likes || 0,
+      commentsCount: extractedData.comments || 0,
+      sharesCount: extractedData.shares || 0,
+      viralScore: scoreResult.viralScore,
+      rawEngagement: scoreResult.rawEngagement,
+      postedAt: null,
+    });
+
+    // Store original screenshot in R2
+    try {
+      await c.env.SYNTHETICA_ASSETS.put(
+        `screenshots/${user.orgId}/${page.id}/${Date.now()}.${uploadedFile.type.split('/')[1] || 'png'}`,
+        arrayBuffer,
+        { httpMetadata: { contentType: uploadedFile.type } },
+      );
+    } catch {
+      // Non-critical — continue even if R2 upload fails
+    }
+
+    return c.json({
+      success: true,
+      data: {
+        extracted: extractedData,
+        page: { id: page.id, pageName: page.pageName, pageUrl: page.pageUrl, isNew: !existingPages.find((p) => p.id === page.id) },
+        post,
+      },
+    });
+  } catch (error) {
+    console.error('Error processing screenshot:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to process screenshot',
+    }, 500);
+  }
+});
 
 // GET /api/v1/organic-viral/highlights - Top viral posts from the last 7 days
 app.get('/highlights', async (c) => {
