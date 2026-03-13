@@ -198,3 +198,69 @@ CREATE TABLE shadow_calibration (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX idx_shadow_brand ON shadow_calibration(brand_id);
+
+-- ============================================
+-- Organic Viral Scrape List (v1.4)
+-- ============================================
+
+CREATE TABLE monitored_fb_pages (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  page_name TEXT,
+  page_category TEXT,
+  follower_count INTEGER,
+  status TEXT DEFAULT 'active',
+  error_count INTEGER DEFAULT 0,
+  last_scan_at TIMESTAMPTZ,
+  last_scan_post_count INTEGER DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX idx_fb_pages_org ON monitored_fb_pages(org_id);
+CREATE UNIQUE INDEX idx_fb_pages_url ON monitored_fb_pages(org_id, page_url);
+
+CREATE TABLE fb_organic_posts (
+  id BIGSERIAL PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  page_id TEXT NOT NULL REFERENCES monitored_fb_pages(id) ON DELETE CASCADE,
+  fb_post_id TEXT,
+  post_url TEXT NOT NULL,
+  post_type TEXT NOT NULL,
+  caption TEXT,
+  likes_count INTEGER DEFAULT 0,
+  comments_count INTEGER DEFAULT 0,
+  shares_count INTEGER DEFAULT 0,
+  viral_score REAL DEFAULT 0,
+  raw_engagement INTEGER DEFAULT 0,
+  video_duration_sec INTEGER,
+  thumbnail_url TEXT,
+  r2_thumbnail_key TEXT,
+  posted_at TIMESTAMPTZ,
+  scraped_at TIMESTAMPTZ DEFAULT NOW(),
+  scan_id TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX idx_fb_posts_org ON fb_organic_posts(org_id);
+CREATE INDEX idx_fb_posts_page ON fb_organic_posts(page_id);
+CREATE INDEX idx_fb_posts_viral ON fb_organic_posts(org_id, viral_score DESC);
+CREATE INDEX idx_fb_posts_posted ON fb_organic_posts(org_id, posted_at DESC);
+CREATE UNIQUE INDEX idx_fb_posts_url ON fb_organic_posts(post_url);
+
+CREATE TABLE organic_viral_scans (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  scan_type TEXT NOT NULL,
+  status TEXT DEFAULT 'queued',
+  pages_scanned INTEGER DEFAULT 0,
+  new_posts_found INTEGER DEFAULT 0,
+  viral_posts_found INTEGER DEFAULT 0,
+  viral_threshold REAL DEFAULT 0.05,
+  started_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ,
+  error TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX idx_viral_scans_org ON organic_viral_scans(org_id);
+CREATE INDEX idx_viral_scans_status ON organic_viral_scans(org_id, status);

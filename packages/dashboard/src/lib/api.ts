@@ -96,6 +96,56 @@ export interface ShadowImportSummary {
   }>;
 }
 
+export interface OrganicViralMonitoredPage {
+  id: string;
+  pageUrl: string;
+  pageName?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  lastScannedAt?: string | null;
+  [key: string]: unknown;
+}
+
+export interface OrganicViralPost {
+  id: string;
+  pageId?: string;
+  postUrl?: string;
+  content?: string;
+  type?: string;
+  likes?: number;
+  comments?: number;
+  shares?: number;
+  viralScore?: number;
+  postedAt?: string;
+  [key: string]: unknown;
+}
+
+export interface OrganicViralHighlight {
+  id?: string;
+  title?: string;
+  description?: string;
+  weekStart?: string;
+  weekEnd?: string;
+  [key: string]: unknown;
+}
+
+export interface OrganicViralScan {
+  id: string;
+  status?: string;
+  startedAt?: string;
+  completedAt?: string | null;
+  pagesScanned?: number;
+  postsFound?: number;
+  [key: string]: unknown;
+}
+
+export interface ViralPostsParams {
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  pageId?: string;
+}
+
 export interface CreativeGenerateInput {
   briefId?: string;
   brandVoice?: string | Record<string, unknown>;
@@ -409,6 +459,99 @@ export async function getPopulationWeights(
     `/api/v1/demographics/population-weights?${params.toString()}`,
     `/api/v1/demographics/weights/${encodeURIComponent(category)}/${encodeURIComponent(geo)}`,
   ]);
+}
+
+// ============================================
+// Organic Viral API
+// ============================================
+
+export async function fetchMonitoredPages(): Promise<
+  ApiResponse<OrganicViralMonitoredPage[]>
+> {
+  return fetchApi<OrganicViralMonitoredPage[]>('/api/v1/organic-viral/pages');
+}
+
+export async function addMonitoredPage(
+  pageUrl: string,
+  pageName?: string
+): Promise<ApiResponse<OrganicViralMonitoredPage>> {
+  return fetchApi<OrganicViralMonitoredPage>('/api/v1/organic-viral/pages', {
+    method: 'POST',
+    body: JSON.stringify({
+      pageUrl,
+      ...(pageName ? { pageName } : {}),
+    }),
+  });
+}
+
+export async function deleteMonitoredPage(
+  id: string
+): Promise<ApiResponse<{ id: string; deleted: boolean; [key: string]: unknown }>> {
+  return fetchApi<{ id: string; deleted: boolean; [key: string]: unknown }>(
+    `/api/v1/organic-viral/pages/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
+export async function fetchViralPosts(
+  params?: ViralPostsParams
+): Promise<ApiResponse<OrganicViralPost[]>> {
+  const searchParams = new URLSearchParams();
+
+  if (params?.page !== undefined) {
+    searchParams.set('page', String(params.page));
+  }
+
+  if (params?.limit !== undefined) {
+    searchParams.set('limit', String(params.limit));
+  }
+
+  if (params?.sortBy) {
+    searchParams.set('sortBy', params.sortBy);
+  }
+
+  if (params?.pageId) {
+    searchParams.set('pageId', params.pageId);
+  }
+
+  const queryString = searchParams.toString();
+  const url = `/api/v1/organic-viral/posts${queryString ? `?${queryString}` : ''}`;
+
+  return fetchApi<OrganicViralPost[]>(url);
+}
+
+export async function fetchViralHighlights(): Promise<
+  ApiResponse<OrganicViralHighlight[] | Record<string, unknown>>
+> {
+  return fetchApi<OrganicViralHighlight[] | Record<string, unknown>>(
+    '/api/v1/organic-viral/highlights'
+  );
+}
+
+export async function triggerScan(): Promise<
+  ApiResponse<{
+    id?: string;
+    scanId?: string;
+    status?: string;
+    startedAt?: string;
+    [key: string]: unknown;
+  }>
+> {
+  return fetchApi<{
+    id?: string;
+    scanId?: string;
+    status?: string;
+    startedAt?: string;
+    [key: string]: unknown;
+  }>('/api/v1/organic-viral/scan', {
+    method: 'POST',
+  });
+}
+
+export async function fetchScanHistory(): Promise<ApiResponse<OrganicViralScan[]>> {
+  return fetchApi<OrganicViralScan[]>('/api/v1/organic-viral/scans');
 }
 
 // ============================================
