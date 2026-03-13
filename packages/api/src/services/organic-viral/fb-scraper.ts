@@ -19,6 +19,7 @@ export interface FBScraperOptions {
   maxPosts?: number;
   sinceDate?: string;
   proxyUrl?: string;
+  scraperEndpointUrl?: string;
   userAgent?: string;
 }
 
@@ -38,13 +39,37 @@ export async function scrapePagePosts(
   const normalizedPageUrl = normalizeFBUrl(pageUrl);
   const maxPosts = options.maxPosts ?? DEFAULT_MAX_POSTS;
 
+  if (options.scraperEndpointUrl) {
+    try {
+      const response = await fetch(options.scraperEndpointUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pageUrl: normalizedPageUrl,
+          maxPosts,
+          proxyUrl: options.proxyUrl,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json() as FBScraperResult;
+        return {
+          ...data,
+          scrapedAt: new Date().toISOString(),
+        };
+      }
+    } catch (error) {
+      console.error('External scraper failed, falling back', error);
+    }
+  }
+
   return {
     posts: [],
     pageName: null,
     pageCategory: null,
     followerCount: null,
     scrapedAt: new Date().toISOString(),
-    error: `TODO: integrate Camoufox-backed Facebook page scraping for ${normalizedPageUrl} (maxPosts=${maxPosts}).`,
+    error: 'External scraper not available. Set SCRAPER_ENDPOINT_URL to enable full page scraping.',
   };
 }
 
