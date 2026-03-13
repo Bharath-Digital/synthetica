@@ -1048,23 +1048,13 @@ export async function upsertFBPost(
       ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null},
       ${post.postedAt ?? null}, ${post.scrapedAt ?? new Date().toISOString()}, ${post.scanId ?? null}
     )
-    ON CONFLICT (post_url) DO UPDATE SET
-      org_id = EXCLUDED.org_id,
-      page_id = EXCLUDED.page_id,
-      fb_post_id = EXCLUDED.fb_post_id,
-      post_type = EXCLUDED.post_type,
-      caption = EXCLUDED.caption,
+    ON CONFLICT (org_id, post_url) DO UPDATE SET
       likes_count = EXCLUDED.likes_count,
       comments_count = EXCLUDED.comments_count,
       shares_count = EXCLUDED.shares_count,
       viral_score = EXCLUDED.viral_score,
       raw_engagement = EXCLUDED.raw_engagement,
-      video_duration_sec = EXCLUDED.video_duration_sec,
-      thumbnail_url = EXCLUDED.thumbnail_url,
-      r2_thumbnail_key = EXCLUDED.r2_thumbnail_key,
-      posted_at = EXCLUDED.posted_at,
       scraped_at = EXCLUDED.scraped_at,
-      scan_id = EXCLUDED.scan_id,
       updated_at = NOW()
     RETURNING *
   `;

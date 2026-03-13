@@ -1,6 +1,15 @@
 const FB_PROTOCOL_RE = /^[a-z]+:\/\//i;
 const FB_NUMERIC_RE = /(-?\d+(?:\.\d+)?)\s*([kmb])?/i;
 const FB_ID_RE = /[A-Za-z0-9_-]+/;
+const ALLOWED_FB_DOMAINS = new Set([
+  'facebook.com',
+  'www.facebook.com',
+  'm.facebook.com',
+  'mbasic.facebook.com',
+  'web.facebook.com',
+  'fb.watch',
+  'fb.me',
+]);
 
 export function parseEngagementText(text: string): number {
   const normalized = text.trim().replace(/,/g, '').replace(/\+/g, '');
@@ -34,6 +43,15 @@ export function parseEngagementText(text: string): number {
         : 1;
 
   return Math.round(value * multiplier);
+}
+
+export function isFacebookUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+    return ALLOWED_FB_DOMAINS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 export function normalizeFBUrl(url: string): string {

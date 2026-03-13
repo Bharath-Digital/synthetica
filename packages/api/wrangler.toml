@@ -12,13 +12,13 @@ API_VERSION = "v1"
 
 # D1 Database binding (operational data)
 [[d1_databases]]
-binding = "DB"
+binding = "SYNTHETICA_DB"
 database_name = "synthetica-d1"
 database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 
 # R2 Storage binding (CISE packs, media assets)
 [[r2_buckets]]
-binding = "ASSETS"
+binding = "SYNTHETICA_ASSETS"
 bucket_name = "synthetica-assets"
 
 # Secrets (set via wrangler secret put):
@@ -46,12 +46,12 @@ API_VERSION = "v1"
 crons = ["0 6 * * 1"]  # Every Monday at 6:00 AM UTC
 
 [[env.staging.d1_databases]]
-binding = "DB"
+binding = "SYNTHETICA_DB"
 database_name = "synthetica-d1-staging"
 database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 
 [[env.staging.r2_buckets]]
-binding = "ASSETS"
+binding = "SYNTHETICA_ASSETS"
 bucket_name = "synthetica-assets-staging"
 
 # ============================================
@@ -69,10 +69,10 @@ workers_dev = true
 API_VERSION = "v1"
 
 [[env.production.d1_databases]]
-binding = "DB"
+binding = "SYNTHETICA_DB"
 database_name = "synthetica-d1"
 database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 
 [[env.production.r2_buckets]]
-binding = "ASSETS"
+binding = "SYNTHETICA_ASSETS"
 bucket_name = "synthetica-assets"

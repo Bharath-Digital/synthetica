@@ -246,7 +246,7 @@ CREATE INDEX idx_fb_posts_org ON fb_organic_posts(org_id);
 CREATE INDEX idx_fb_posts_page ON fb_organic_posts(page_id);
 CREATE INDEX idx_fb_posts_viral ON fb_organic_posts(org_id, viral_score DESC);
 CREATE INDEX idx_fb_posts_posted ON fb_organic_posts(org_id, posted_at DESC);
-CREATE UNIQUE INDEX idx_fb_posts_url ON fb_organic_posts(post_url);
+CREATE UNIQUE INDEX idx_fb_posts_url ON fb_organic_posts(org_id, post_url);
 
 CREATE TABLE organic_viral_scans (
   id TEXT PRIMARY KEY,

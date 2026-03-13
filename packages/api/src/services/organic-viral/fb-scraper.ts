@@ -1,6 +1,15 @@
 const DEFAULT_MAX_POSTS = 200;
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
+const ALLOWED_FB_DOMAINS = new Set([
+  'facebook.com',
+  'www.facebook.com',
+  'm.facebook.com',
+  'mbasic.facebook.com',
+  'web.facebook.com',
+  'fb.watch',
+  'fb.me',
+]);
 
 export interface ScrapedFBPost {
   postUrl: string;
@@ -32,10 +41,31 @@ export interface FBScraperResult {
   error: string | null;
 }
 
+export function isFacebookUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+    const hostname = parsed.hostname.toLowerCase();
+    return ALLOWED_FB_DOMAINS.has(hostname);
+  } catch {
+    return false;
+  }
+}
+
 export async function scrapePagePosts(
   pageUrl: string,
   options: FBScraperOptions = {},
 ): Promise<FBScraperResult> {
+  if (!isFacebookUrl(pageUrl)) {
+    return {
+      posts: [],
+      pageName: null,
+      pageCategory: null,
+      followerCount: null,
+      scrapedAt: new Date().toISOString(),
+      error: 'URL is not a valid Facebook domain. Only facebook.com and related domains are allowed.',
+    };
+  }
+
   const normalizedPageUrl = normalizeFBUrl(pageUrl);
   const maxPosts = options.maxPosts ?? DEFAULT_MAX_POSTS;
 
@@ -77,6 +107,10 @@ export async function scrapeIndividualPost(
   postUrl: string,
   options: Pick<FBScraperOptions, 'proxyUrl' | 'userAgent'> = {},
 ): Promise<ScrapedFBPost | null> {
+  if (!isFacebookUrl(postUrl)) {
+    return null;
+  }
+
   const normalizedUrl = normalizeFBUrl(postUrl);
 
   try {

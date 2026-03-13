@@ -8,10 +8,12 @@ import {
   type CreateOrganicViralScanInput,
 } from '../../db/neon.js';
 import { scrapePagePosts, scrapeIndividualPost, type ScrapedFBPost } from './fb-scraper.js';
+import { recordPageFailure, recordPageSuccess } from './page-manager.js';
 import { calculateViralScore } from './viral-scorer.js';
 import { generateId } from '@synthetica/shared';
 
 const DEFAULT_VIRAL_THRESHOLD = 0.05;
+const SCRAPE_TIMEOUT_MS = 60_000;
 
 type StoredFBPost = Awaited<ReturnType<typeof upsertFBPost>>;
 type StoredScan = Awaited<ReturnType<typeof createScan>>;
@@ -238,74 +240,120 @@ export async function runPageScan(
   console.log('[organic-viral] Starting page scan', { orgId, pageId, pageUrl, scanId });
 
   try {
-    const scrapeResult = await scrapePagePosts(pageUrl, {
+    const scrapePromise = scrapePagePosts(pageUrl, {
       scraperEndpointUrl: options.scraperEndpointUrl,
     });
-    const posts = scrapeResult.posts;
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
 
-    if (scrapeResult.error) {
-      console.log('[organic-viral] Page scraper returned a note', {
-        orgId,
-        pageId,
-        scanId,
-        note: scrapeResult.error,
+    try {
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(
+          () => reject(new Error('Scrape timed out after 60s')),
+          SCRAPE_TIMEOUT_MS
+        );
       });
-    }
 
-    console.log('[organic-viral] Page scrape completed', {
-      orgId,
-      pageId,
-      scrapedPosts: posts.length,
-      scanId,
-    });
+      const scrapeResult = await Promise.race([scrapePromise, timeoutPromise]);
+      const posts = scrapeResult.posts;
 
-    for (const [index, post] of posts.entries()) {
-      try {
-        const scoreDetails = normalizeViralScoreResult(
-          await Promise.resolve(
-            calculateViralScore(buildViralScoreInput(post, scrapeResult.followerCount))
-          ),
-          post,
-          options.viralThreshold
-        );
-
-        await upsertFBPost(
-          sql,
-          buildPostUpsertInput(post, orgId, pageId, scanId, scoreDetails, scannedAt)
-        );
-
-        newPosts += 1;
-        if (scoreDetails.isViral) {
-          viralPosts += 1;
-        }
-      } catch (error) {
-        const message = `Failed to process scraped post ${index + 1} for page ${pageId}: ${formatError(error)}`;
-        errors.push(message);
-        console.log('[organic-viral] Post processing failed', {
+      if (scrapeResult.error) {
+        console.log('[organic-viral] Page scraper returned a note', {
           orgId,
           pageId,
           scanId,
-          error: message,
+          note: scrapeResult.error,
         });
       }
-    }
 
-    await safeUpdateMonitoredPage(
-      sql,
-      pageId,
-      {
-        lastScanAt: scannedAt,
-        lastScanPostCount: posts.length,
-        pageName: scrapeResult.pageName,
-        pageCategory: scrapeResult.pageCategory,
-        followerCount: scrapeResult.followerCount,
-      },
-      errors
-    );
+      console.log('[organic-viral] Page scrape completed', {
+        orgId,
+        pageId,
+        scrapedPosts: posts.length,
+        scanId,
+      });
+
+      for (const [index, post] of posts.entries()) {
+        try {
+          const scoreDetails = normalizeViralScoreResult(
+            await Promise.resolve(
+              calculateViralScore(buildViralScoreInput(post, scrapeResult.followerCount))
+            ),
+            post,
+            options.viralThreshold
+          );
+
+          await upsertFBPost(
+            sql,
+            buildPostUpsertInput(post, orgId, pageId, scanId, scoreDetails, scannedAt)
+          );
+
+          newPosts += 1;
+          if (scoreDetails.isViral) {
+            viralPosts += 1;
+          }
+        } catch (error) {
+          const message = `Failed to process scraped post ${index + 1} for page ${pageId}: ${formatError(error)}`;
+          errors.push(message);
+          console.log('[organic-viral] Post processing failed', {
+            orgId,
+            pageId,
+            scanId,
+            error: message,
+          });
+        }
+      }
+
+      await safeUpdateMonitoredPage(
+        sql,
+        pageId,
+        {
+          lastScanAt: scannedAt,
+          lastScanPostCount: posts.length,
+          pageName: scrapeResult.pageName,
+          pageCategory: scrapeResult.pageCategory,
+          followerCount: scrapeResult.followerCount,
+        },
+        errors
+      );
+
+      if (posts.length > 0) {
+        try {
+          await recordPageSuccess(sql, pageId);
+        } catch (error) {
+          const message = `Failed to record page success for ${pageId}: ${formatError(error)}`;
+          errors.push(message);
+          console.log('[organic-viral] Page success update failed', {
+            orgId,
+            pageId,
+            scanId,
+            error: message,
+          });
+        }
+      }
+    } finally {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+      }
+    }
   } catch (error) {
+    const pageFailureReason =
+      error instanceof Error ? error.message || 'Unknown error' : 'Unknown error';
     const message = `Failed to scrape monitored page ${pageId}: ${formatError(error)}`;
     errors.push(message);
     console.log('[organic-viral] Page scrape failed', { orgId, pageId, pageUrl, scanId, error: message });
+
+    try {
+      await recordPageFailure(sql, pageId, pageFailureReason);
+    } catch (pageManagerError) {
+      const pageManagerMessage = `Failed to record page failure for ${pageId}: ${formatError(pageManagerError)}`;
+      errors.push(pageManagerMessage);
+      console.log('[organic-viral] Page failure update failed', {
+        orgId,
+        pageId,
+        scanId,
+        error: pageManagerMessage,
+      });
+    }
 
     await safeUpdateMonitoredPage(
       sql,
@@ -362,7 +410,7 @@ export async function runFullScan(
   const createdScan = await createScan(sql, scanInput);
 
   try {
-    const pages = await getMonitoredPagesByOrg(sql, orgId);
+    const pages = (await getMonitoredPagesByOrg(sql, orgId)).filter((page) => page.status === 'active');
     const pageErrors: string[] = [];
     let pagesScanned = 0;
     let newPostsFound = 0;

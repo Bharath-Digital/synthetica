@@ -125,6 +125,9 @@ async function handleScheduledScan(event: ScheduledEvent, env: Record<string, st
     console.log('[organic-viral] Found orgs with monitored pages:', orgs.length);
 
     const { handleWeeklyScan } = await import('./services/organic-viral/scan-job.js');
+    let successCount = 0;
+    let failCount = 0;
+    const errors: string[] = [];
 
     for (const org of orgs) {
       try {
@@ -132,14 +135,41 @@ async function handleScheduledScan(event: ScheduledEvent, env: Record<string, st
         await handleWeeklyScan(neonUrl, org.org_id, {
           scraperEndpointUrl: env.SCRAPER_ENDPOINT_URL,
         });
+        successCount += 1;
         console.log('[organic-viral] Completed weekly scan for org:', org.org_id);
       } catch (error) {
+        failCount += 1;
+        const msg = error instanceof Error ? error.message : String(error);
+        errors.push(`org ${org.org_id}: ${msg}`);
         console.error('[organic-viral] Weekly scan failed for org:', org.org_id, error);
       }
     }
 
-    console.log('[organic-viral] All scheduled scans completed');
+    try {
+      const { runFullCleanup } = await import('./services/organic-viral/cleanup.js');
+      await runFullCleanup(neonUrl);
+      console.log('[organic-viral] Post-scan cleanup complete');
+    } catch (cleanupError) {
+      console.error('[organic-viral] Post-scan cleanup failed:', cleanupError);
+    }
+
+    try {
+      console.log('[organic-viral] Skipping D1 rate limit cleanup in cron (needs D1 binding)');
+    } catch (e) {
+      console.error('[organic-viral] Rate limit cleanup failed:', e);
+    }
+
+    if (successCount === 0 && failCount > 0) {
+      throw new Error(`All ${failCount} org scans failed: ${errors.slice(0, 3).join('; ')}`);
+    }
+
+    console.log('[organic-viral] All scheduled scans completed', {
+      orgs: orgs.length,
+      successCount,
+      failCount,
+    });
   } catch (error) {
     console.error('[organic-viral] Scheduled scan handler failed:', error);
+    throw error;
   }
 }
