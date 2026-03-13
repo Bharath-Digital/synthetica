@@ -1,4 +1,6 @@
-import { neon } from '@neondatabase/serverless';
+import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+// @ts-ignore — pg types not installed, runtime works with nodejs_compat
+import pg from 'pg';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
 import type { ApiResponse, PaginatedResponse, FBPostType } from '@synthetica/shared';
@@ -103,6 +105,34 @@ function getNeonUrl(env: HonoEnv['Bindings']): string {
   return env.NEON_DATABASE_URL || env.NEON_URL || '';
 }
 
+/**
+ * Create a SQL tagged-template function compatible with neon() interface.
+ * Uses Hyperdrive (Pool/WebSocket) when available, neon() HTTP for Neon databases.
+ */
+function createSql(env: HonoEnv['Bindings']): NeonQueryFunction<false, false> {
+  if (env.HYPERDRIVE?.connectionString) {
+    // Use pg Pool with Hyperdrive TCP proxy for non-Neon databases
+    const pool = new pg.Pool({ connectionString: env.HYPERDRIVE.connectionString });
+    const sql = (strings: TemplateStringsArray | string, ...values: unknown[]) => {
+      if (typeof strings === 'string') {
+        return pool.query(strings, values[0] as unknown[]).then((r: pg.QueryResult) => r.rows);
+      }
+      let query = '';
+      const params: unknown[] = [];
+      for (let i = 0; i < strings.length; i++) {
+        query += strings[i];
+        if (i < values.length) {
+          params.push(values[i]);
+          query += `$${params.length}`;
+        }
+      }
+      return pool.query(query, params).then((r: pg.QueryResult) => r.rows);
+    };
+    return sql as unknown as NeonQueryFunction<false, false>;
+  }
+  return neon(getNeonUrl(env));
+}
+
 function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost {
   return {
     id: toNumber(row['id']),
@@ -175,7 +205,7 @@ app.post('/pages', async (c) => {
   }
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const pageUrl = normalizeFBUrl(body.pageUrl.trim());
 
     if (!isFacebookUrl(pageUrl)) {
@@ -211,7 +241,7 @@ app.get('/pages', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const pages = await getMonitoredPagesByOrg(sql, user.orgId);
 
     return c.json<ApiResponse<MonitoredFBPage[]>>({
@@ -240,7 +270,7 @@ app.delete('/pages/:id', async (c) => {
   }
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const page = await getMonitoredPageById(sql, pageId);
 
     if (!page) {
@@ -324,7 +354,7 @@ app.post('/posts/ingest', async (c) => {
   }
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const ingestionId = generateId();
     const normalizedPageId = body.pageId?.trim() || undefined;
 
@@ -540,7 +570,7 @@ app.get('/posts', async (c) => {
   };
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const queryOptions = {
       page: query.page,
       pageSize: query.limit,
@@ -609,7 +639,7 @@ app.get('/posts/:id', async (c) => {
   }
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const rows = await sql`
       SELECT * FROM fb_organic_posts WHERE id = ${postId}
     `;
@@ -667,7 +697,7 @@ app.post('/scan', async (c) => {
       }, 429);
     }
 
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const scanJob = await createScan(sql, {
       id: generateId(),
       orgId: user.orgId,
@@ -719,7 +749,7 @@ app.get('/scans', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const scans = await getScansByOrg(sql, user.orgId);
 
     return c.json<ApiResponse<OrganicViralScan[]>>({
@@ -744,7 +774,7 @@ app.get('/highlights', async (c) => {
   const user = c.get('user');
 
   try {
-    const sql = neon(getNeonUrl(c.env));
+    const sql = createSql(c.env);
     const highlights = await getViralHighlights(sql, user.orgId, 10);
 
     return c.json<ApiResponse<FBOrganicPost[]>>({

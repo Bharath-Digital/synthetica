@@ -1,4 +1,4 @@
-import type { D1Database, R2Bucket, KVNamespace } from '@cloudflare/workers-types';
+import type { D1Database, R2Bucket, KVNamespace, Hyperdrive } from '@cloudflare/workers-types';
 import type { AuthUser } from '@synthetica/shared';
 
 export interface Env {
@@ -8,6 +8,9 @@ export interface Env {
   // R2 Storage
   SYNTHETICA_ASSETS: R2Bucket;
 
+  // Hyperdrive (proxied Postgres)
+  HYPERDRIVE?: Hyperdrive;
+
   // KV Namespaces (optional)
   RATE_LIMIT_KV?: KVNamespace;
 
@@ -15,6 +18,8 @@ export interface Env {
   NEON_DATABASE_URL?: string;
   NEON_URL: string;
   SUPABASE_JWT_SECRET: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PROJECT_REF?: string;
   ANTHROPIC_API_KEY: string;
   OPENAI_API_KEY?: string;
   API_VERSION: string;

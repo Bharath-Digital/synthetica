@@ -21,8 +21,13 @@ database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 binding = "SYNTHETICA_ASSETS"
 bucket_name = "synthetica-assets"
 
+# Hyperdrive: proxies Railway Postgres so @neondatabase/serverless works from Workers
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "05133c5e4387464997ca4323b5c35782"
+
 # Secrets (set via wrangler secret put):
-# - NEON_DATABASE_URL: Neon PostgreSQL connection string (analytics)
+# - NEON_DATABASE_URL: Neon PostgreSQL connection string (analytics) [legacy; overridden by Hyperdrive]
 # - SUPABASE_URL: Supabase project URL
 # - SUPABASE_JWT_SECRET: Supabase JWT verification secret
 # - OPENAI_API_KEY: OpenAI API key for LLM operations
