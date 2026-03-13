@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
-import type { ApiResponse, PaginatedResponse } from '@synthetica/shared';
+import type { ApiResponse, PaginatedResponse, FBPostType } from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
 import { isFacebookUrl, normalizeFBUrl } from '../services/organic-viral/fb-scraper.js';
 import {
@@ -23,7 +23,7 @@ const app = new Hono<HonoEnv>();
 
 type OrganicViralSortBy = 'postedAt' | 'viralScore' | 'createdAt';
 type OrganicViralSortOrder = 'asc' | 'desc';
-type OrganicViralPostType = 'reel' | 'video' | 'photo' | 'text' | 'link' | 'carousel';
+type OrganicViralPostType = FBPostType;
 
 interface CreatePageBody {
   pageUrl: string;

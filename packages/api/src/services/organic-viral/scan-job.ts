@@ -193,7 +193,7 @@ function buildPostUpsertInput(
     pageId,
     fbPostId: readString(record, ['fbPostId', 'postId', 'id']),
     postUrl: getRequiredPostUrl(post),
-    postType: readString(record, ['postType', 'type']) ?? 'post',
+    postType: readString(record, ['postType', 'type']) ?? 'text',
     caption: readString(record, ['caption', 'text', 'message', 'content']),
     likesCount: counts.likesCount,
     commentsCount: counts.commentsCount,
