@@ -1,12 +1,25 @@
+import { neon } from '@neondatabase/serverless';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
 import type { ApiResponse, PaginatedResponse } from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
+import {
+  createMonitoredPage,
+  getMonitoredPagesByOrg,
+  getMonitoredPageById,
+  deleteMonitoredPage,
+  getFBPostsByOrg,
+  getFBPostsByPage,
+  getViralHighlights,
+  createScan,
+  getScansByOrg,
+  type MonitoredFBPage,
+  type FBOrganicPost,
+  type OrganicViralScan,
+} from '../db/neon.js';
 
 const app = new Hono<HonoEnv>();
 
-type OrganicViralScanType = 'initial' | 'manual';
-type OrganicViralScanStatus = 'queued' | 'running' | 'completed' | 'failed';
 type OrganicViralSortBy = 'postedAt' | 'viralScore' | 'createdAt';
 type OrganicViralSortOrder = 'asc' | 'desc';
 type OrganicViralPostType = 'post' | 'reel' | 'video' | 'image' | 'carousel' | 'text';
@@ -20,49 +33,6 @@ interface CreatePageBody {
 interface IngestPostsBody {
   urls: string[];
   pageId?: string;
-}
-
-interface OrganicViralPage {
-  id: string;
-  orgId: string;
-  pageUrl: string;
-  pageName?: string;
-  pageCategory?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface OrganicViralPost {
-  id: string;
-  orgId: string;
-  pageId?: string;
-  postUrl: string;
-  postType: OrganicViralPostType;
-  viralScore: number;
-  contentSnippet?: string;
-  postedAt: string;
-  createdAt: string;
-  metrics: {
-    likes: number;
-    comments: number;
-    shares: number;
-    views?: number;
-  };
-}
-
-interface OrganicViralScanJob {
-  id: string;
-  orgId: string;
-  scanType: OrganicViralScanType;
-  status: OrganicViralScanStatus;
-  pagesScanned: number;
-  newPostsFound: number;
-  viralPostsFound: number;
-  startedAt?: string;
-  completedAt?: string;
-  error?: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
 interface OrganicViralPostsQuery {
@@ -116,24 +86,40 @@ function parseDate(value: string | undefined): string | null | undefined {
   return new Date(timestamp).toISOString();
 }
 
-function buildPlaceholderPost(orgId: string, postId: string, pageId?: string): OrganicViralPost {
-  const now = new Date().toISOString();
+function toNullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
 
+function toNullableNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function toNumber(value: unknown): number {
+  return Number(value ?? 0);
+}
+
+function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost {
   return {
-    id: postId,
-    orgId,
-    pageId,
-    postUrl: 'https://facebook.com/example/posts/placeholder',
-    postType: 'post',
-    viralScore: 0,
-    contentSnippet: 'Placeholder Organic Viral post detail',
-    postedAt: now,
-    createdAt: now,
-    metrics: {
-      likes: 0,
-      comments: 0,
-      shares: 0,
-    },
+    id: toNumber(row['id']),
+    orgId: String(row['org_id']),
+    pageId: String(row['page_id']),
+    fbPostId: toNullableString(row['fb_post_id']),
+    postUrl: String(row['post_url']),
+    postType: String(row['post_type']),
+    caption: toNullableString(row['caption']),
+    likesCount: toNumber(row['likes_count']),
+    commentsCount: toNumber(row['comments_count']),
+    sharesCount: toNumber(row['shares_count']),
+    viralScore: Number(row['viral_score'] ?? 0),
+    rawEngagement: toNumber(row['raw_engagement']),
+    videoDurationSec: toNullableNumber(row['video_duration_sec']),
+    thumbnailUrl: toNullableString(row['thumbnail_url']),
+    r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
+    postedAt: toNullableString(row['posted_at']),
+    scrapedAt: String(row['scraped_at']),
+    scanId: toNullableString(row['scan_id']),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
   };
 }
 
@@ -184,20 +170,16 @@ app.post('/pages', async (c) => {
   }
 
   try {
-    const now = new Date().toISOString();
-    const page: OrganicViralPage = {
+    const sql = neon(c.env.NEON_URL);
+    const page = await createMonitoredPage(sql, {
       id: generateId(),
       orgId: user.orgId,
-      pageUrl: body.pageUrl,
-      pageName: body.pageName?.trim() || undefined,
-      pageCategory: body.pageCategory?.trim() || undefined,
-      createdAt: now,
-      updatedAt: now,
-    };
+      pageUrl: body.pageUrl.trim(),
+      pageName: body.pageName?.trim() || null,
+      pageCategory: body.pageCategory?.trim() || null,
+    });
 
-    // TODO(synthetica-backlog): Persist monitored page in D1 and enqueue metadata enrichment.
-
-    return c.json<ApiResponse<OrganicViralPage>>({
+    return c.json<ApiResponse<MonitoredFBPage>>({
       success: true,
       data: page,
     }, 201);
@@ -215,11 +197,10 @@ app.get('/pages', async (c) => {
   const user = c.get('user');
 
   try {
-    // TODO(synthetica-backlog): Fetch monitored pages for the org from D1.
-    const pages: OrganicViralPage[] = [];
-    void user.orgId;
+    const sql = neon(c.env.NEON_URL);
+    const pages = await getMonitoredPagesByOrg(sql, user.orgId);
 
-    return c.json<ApiResponse<OrganicViralPage[]>>({
+    return c.json<ApiResponse<MonitoredFBPage[]>>({
       success: true,
       data: pages,
     });
@@ -245,8 +226,24 @@ app.delete('/pages/:id', async (c) => {
   }
 
   try {
-    // TODO(synthetica-backlog): Verify org ownership and delete monitored page from D1.
-    void user.orgId;
+    const sql = neon(c.env.NEON_URL);
+    const page = await getMonitoredPageById(sql, pageId);
+
+    if (!page) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Monitored page not found',
+      }, 404);
+    }
+
+    if (page.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    await deleteMonitoredPage(sql, pageId);
 
     return c.json<ApiResponse<{ id: string; deleted: true }>>({
       success: true,
@@ -305,8 +302,38 @@ app.post('/posts/ingest', async (c) => {
   }
 
   try {
-    // TODO(synthetica-backlog): Verify page ownership, normalize post URLs, and queue ingestion/scoring jobs.
-    void user.orgId;
+    const sql = neon(c.env.NEON_URL);
+    const ingestionId = generateId();
+    const normalizedPageId = body.pageId?.trim() || undefined;
+
+    if (normalizedPageId) {
+      const page = await getMonitoredPageById(sql, normalizedPageId);
+
+      if (!page) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Monitored page not found',
+        }, 404);
+      }
+
+      if (page.orgId !== user.orgId) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Forbidden',
+        }, 403);
+      }
+    }
+
+    await createScan(sql, {
+      id: ingestionId,
+      orgId: user.orgId,
+      scanType: 'manual',
+      status: 'queued',
+      pagesScanned: normalizedPageId ? 1 : 0,
+      newPostsFound: 0,
+      viralPostsFound: 0,
+      startedAt: new Date().toISOString(),
+    });
 
     return c.json<ApiResponse<{
       ingestionId: string;
@@ -316,9 +343,9 @@ app.post('/posts/ingest', async (c) => {
     }>>({
       success: true,
       data: {
-        ingestionId: generateId(),
+        ingestionId,
         accepted: normalizedUrls.length,
-        pageId: body.pageId?.trim() || undefined,
+        pageId: normalizedPageId,
         status: 'queued',
       },
     }, 202);
@@ -437,18 +464,51 @@ app.get('/posts', async (c) => {
   };
 
   try {
-    // TODO(synthetica-backlog): Query Neon analytics store with org scoping and filters.
-    void user.orgId;
-    void query;
+    const sql = neon(c.env.NEON_URL);
+    const queryOptions = {
+      page: query.page,
+      pageSize: query.limit,
+      sortBy: query.sortBy,
+      sortOrder: query.sortOrder,
+      postType: query.postType,
+      minViralScore: query.minViralScore,
+      dateFrom: query.dateFrom,
+      dateTo: query.dateTo,
+    };
 
-    return c.json<PaginatedResponse<OrganicViralPost>>({
+    let posts: FBOrganicPost[] = [];
+    let total = 0;
+
+    if (query.pageId) {
+      const monitoredPage = await getMonitoredPageById(sql, query.pageId);
+
+      if (!monitoredPage) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Monitored page not found',
+        }, 404);
+      }
+
+      if (monitoredPage.orgId !== user.orgId) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Forbidden',
+        }, 403);
+      }
+
+      ({ posts, total } = await getFBPostsByPage(sql, query.pageId, queryOptions));
+    } else {
+      ({ posts, total } = await getFBPostsByOrg(sql, user.orgId, queryOptions));
+    }
+
+    return c.json<PaginatedResponse<FBOrganicPost>>({
       success: true,
-      data: [],
+      data: posts,
       pagination: {
         page: query.page,
         pageSize: query.limit,
-        total: 0,
-        totalPages: 0,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
       },
     });
   } catch (error) {
@@ -473,10 +533,29 @@ app.get('/posts/:id', async (c) => {
   }
 
   try {
-    // TODO(synthetica-backlog): Load post detail from Neon and verify org ownership via page/org mapping.
-    const post = buildPlaceholderPost(user.orgId, postId);
+    const sql = neon(c.env.NEON_URL);
+    const rows = await sql`
+      SELECT * FROM fb_organic_posts WHERE id = ${postId}
+    `;
+    const row = rows[0];
 
-    return c.json<ApiResponse<OrganicViralPost>>({
+    if (!row) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    const post = mapFBOrganicPostRow(row as Record<string, unknown>);
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    return c.json<ApiResponse<FBOrganicPost>>({
       success: true,
       data: post,
     });
@@ -498,8 +577,8 @@ app.post('/scan', async (c) => {
   const user = c.get('user');
 
   try {
-    const now = new Date().toISOString();
-    const scanJob: OrganicViralScanJob = {
+    const sql = neon(c.env.NEON_URL);
+    const scanJob = await createScan(sql, {
       id: generateId(),
       orgId: user.orgId,
       scanType: 'manual',
@@ -507,14 +586,10 @@ app.post('/scan', async (c) => {
       pagesScanned: 0,
       newPostsFound: 0,
       viralPostsFound: 0,
-      startedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    };
+      startedAt: new Date().toISOString(),
+    });
 
-    // TODO(synthetica-backlog): Persist scan job in D1 and trigger background scraping/scoring.
-
-    return c.json<ApiResponse<OrganicViralScanJob>>({
+    return c.json<ApiResponse<OrganicViralScan>>({
       success: true,
       data: scanJob,
     }, 202);
@@ -532,11 +607,10 @@ app.get('/scans', async (c) => {
   const user = c.get('user');
 
   try {
-    // TODO(synthetica-backlog): Fetch scan history from D1 for the org.
-    const scans: OrganicViralScanJob[] = [];
-    void user.orgId;
+    const sql = neon(c.env.NEON_URL);
+    const scans = await getScansByOrg(sql, user.orgId);
 
-    return c.json<ApiResponse<OrganicViralScanJob[]>>({
+    return c.json<ApiResponse<OrganicViralScan[]>>({
       success: true,
       data: scans,
     });
@@ -558,11 +632,10 @@ app.get('/highlights', async (c) => {
   const user = c.get('user');
 
   try {
-    // TODO(synthetica-backlog): Query top 10 posts by viral_score from the last 7 days in Neon.
-    const highlights: OrganicViralPost[] = [];
-    void user.orgId;
+    const sql = neon(c.env.NEON_URL);
+    const highlights = await getViralHighlights(sql, user.orgId, 10);
 
-    return c.json<ApiResponse<OrganicViralPost[]>>({
+    return c.json<ApiResponse<FBOrganicPost[]>>({
       success: true,
       data: highlights,
     });
