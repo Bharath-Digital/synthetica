@@ -248,6 +248,20 @@ CREATE INDEX idx_fb_posts_viral ON fb_organic_posts(org_id, viral_score DESC);
 CREATE INDEX idx_fb_posts_posted ON fb_organic_posts(org_id, posted_at DESC);
 CREATE UNIQUE INDEX idx_fb_posts_url ON fb_organic_posts(org_id, post_url);
 
+CREATE TABLE organic_viral_post_analyses (
+  post_id BIGINT NOT NULL REFERENCES fb_organic_posts(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL,
+  analysis_type TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'completed',
+  result JSONB,
+  error TEXT,
+  analyzed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (post_id, analysis_type)
+);
+CREATE INDEX idx_organic_viral_post_analyses_org_post ON organic_viral_post_analyses(org_id, post_id);
+CREATE INDEX idx_organic_viral_post_analyses_org_status ON organic_viral_post_analyses(org_id, status, analyzed_at DESC);
+
 CREATE TABLE organic_viral_scans (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL,
