@@ -3,8 +3,12 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { triggerScan } from '@/lib/api';
+import { fetchOptimalTiming, triggerScan, type OrganicViralTimingSnapshot } from '@/lib/api';
 import { fetchPageDetail, fetchPagePosts } from '@/lib/organic-viral-api';
+import {
+  findGoldenWindowMatch,
+  normalizeTimingSnapshot,
+} from '@/lib/organic-viral-timing';
 
 type RecordLike = Record<string, unknown>;
 type ViewMode = 'grid' | 'list';
@@ -195,14 +199,6 @@ function getDateValue(value: string | null): number | null {
 
   const timestamp = Date.parse(value);
   return Number.isNaN(timestamp) ? null : timestamp;
-}
-
-function getRouteParam(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) {
-    return value[0] ?? '';
-  }
-
-  return value ?? '';
 }
 
 function getPostsPayload(payload: unknown): unknown[] {
@@ -693,12 +689,15 @@ function MetricPanel({
 
 function PostModal({
   post,
+  timing,
   onClose,
 }: {
   post: NormalizedPost;
+  timing: OrganicViralTimingSnapshot | null;
   onClose: () => void;
 }) {
   const playbackUrl = post.videoUrl || post.downloadUrl || post.postUrl;
+  const goldenWindowMatch = findGoldenWindowMatch(post.postedAt, timing);
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm">
@@ -784,6 +783,25 @@ function PostModal({
                 <p className="mt-2 text-lg font-semibold text-[var(--color-text-primary)]">
                   {formatDate(post.postedAt, true)}
                 </p>
+                {goldenWindowMatch ? (
+                  <div className="mt-4 rounded-2xl border border-[var(--color-success-subtle)] bg-[var(--color-success-subtle)] px-4 py-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-success)]">
+                      Golden Window
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-[var(--color-text-primary)]">
+                      Posted in #{goldenWindowMatch.rank}: {goldenWindowMatch.label}
+                    </p>
+                  </div>
+                ) : timing?.goldenWindows[0] ? (
+                  <div className="mt-4 rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-4 py-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                      Best Window
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-[var(--color-text-primary)]">
+                      Target {timing.goldenWindows[0].label} for the strongest slot on this page.
+                    </p>
+                  </div>
+                ) : null}
 
                 <div className="mt-5 flex flex-wrap gap-3">
                   {post.postUrl ? (
@@ -838,6 +856,7 @@ function OrganicViralPageDetailInner() {
   const [dateTo, setDateTo] = useState('');
   const [minViralScore, setMinViralScore] = useState('');
   const [selectedPost, setSelectedPost] = useState<NormalizedPost | null>(null);
+  const [timing, setTiming] = useState<OrganicViralTimingSnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -861,9 +880,10 @@ function OrganicViralPageDetailInner() {
     setIsLoading(true);
     setError(null);
 
-    const [detailResponse, postsResponse] = await Promise.all([
+    const [detailResponse, postsResponse, timingResponse] = await Promise.all([
       fetchPageDetail(pageId),
       fetchAllPosts(pageId),
+      fetchOptimalTiming(pageId),
     ]);
 
     if (!detailResponse.success) {
@@ -876,6 +896,12 @@ function OrganicViralPageDetailInner() {
 
     if (postsResponse.error) {
       setError(postsResponse.error);
+    }
+
+    if (timingResponse.success && timingResponse.data) {
+      setTiming(normalizeTimingSnapshot(timingResponse.data));
+    } else {
+      setTiming(null);
     }
 
     setPosts(postsResponse.posts);
@@ -979,6 +1005,7 @@ function OrganicViralPageDetailInner() {
     filteredPosts.length > 0
       ? (filteredPosts.filter((post) => post.viralScore >= viralThreshold).length / filteredPosts.length) * 100
       : 0;
+  const bestWindow = timing?.goldenWindows[0] ?? null;
 
   if (isLoading) {
     return (
@@ -1040,6 +1067,11 @@ function OrganicViralPageDetailInner() {
               <div className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-4 py-2">
                 {formatCount(pageDetail.totalPosts)} posts
               </div>
+              {bestWindow ? (
+                <div className="rounded-full border border-[var(--color-success-subtle)] bg-[var(--color-success-subtle)] px-4 py-2 text-[var(--color-success)]">
+                  Best time {bestWindow.label}
+                </div>
+              ) : null}
               <div className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-4 py-2">
                 Last scan {formatDate(pageDetail.lastScanAt, true)}
               </div>
@@ -1100,6 +1132,32 @@ function OrganicViralPageDetailInner() {
           accent
         />
       </section>
+
+      {bestWindow ? (
+        <section className="surface p-5 lg:p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-text-muted)]">
+            Optimal Posting Indicator
+          </p>
+          <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="font-display text-2xl font-medium text-[var(--color-text-primary)]">
+                {bestWindow.label}
+              </h2>
+              <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+                Strongest window on this page based on average normalized viral velocity.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-success-subtle)] bg-[var(--color-success-subtle)] px-4 py-3 text-right">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-success)]">
+                Slot Rank #{bestWindow.rank}
+              </p>
+              <p className="mt-1 text-sm font-medium text-[var(--color-text-primary)]">
+                {formatCount(bestWindow.postCount)} posts in this window
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section className="surface p-5 lg:p-6">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
@@ -1259,7 +1317,7 @@ function OrganicViralPageDetailInner() {
         </div>
       </section>
 
-      {selectedPost ? <PostModal post={selectedPost} onClose={handleCloseModal} /> : null}
+      {selectedPost ? <PostModal post={selectedPost} timing={timing} onClose={handleCloseModal} /> : null}
     </div>
   );
 }

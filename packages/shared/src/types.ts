@@ -572,6 +572,34 @@ export interface OrganicViralScan {
   createdAt: string;
 }
 
+export interface OrganicViralTimingSlot {
+  day: number;
+  hour: number;
+  avgVelocity: number;
+  postCount: number;
+  isGoldenWindow: boolean;
+  label: string;
+}
+
+export interface OrganicViralGoldenWindow {
+  rank: number;
+  day: number;
+  hour: number;
+  avgVelocity: number;
+  postCount: number;
+  label: string;
+}
+
+export interface OrganicViralTimingSnapshot {
+  orgId: string;
+  pageId: string | null;
+  timezone: string;
+  sampleSize: number;
+  computedAt: string;
+  heatmap: OrganicViralTimingSlot[][];
+  goldenWindows: OrganicViralGoldenWindow[];
+}
+
 /** Scan queue job for Camoufox local scraper */
 export interface ScanQueueJob {
   id: string;

@@ -3,7 +3,12 @@ import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import pg from 'pg';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
-import type { ApiResponse, PaginatedResponse, FBPostType } from '@synthetica/shared';
+import type {
+  ApiResponse,
+  PaginatedResponse,
+  FBPostType,
+  OrganicViralTimingSnapshot,
+} from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
 import { isFacebookUrl, normalizeFBUrl, detectPageFromPostUrl } from '../services/organic-viral/fb-scraper.js';
 import {
@@ -15,6 +20,7 @@ import {
   getFBPostsByPage,
   upsertFBPost,
   getViralHighlights,
+  getOptimalTimingSnapshot,
   createScan,
   getScansByOrg,
   updatePostMedia,
@@ -1219,6 +1225,48 @@ app.get('/highlights', async (c) => {
     return c.json<ApiResponse<never>>({
       success: false,
       error: 'Failed to fetch viral highlights',
+    }, 500);
+  }
+});
+
+// GET /api/v1/organic-viral/timing/optimal - Best posting windows + heatmap
+app.get('/timing/optimal', async (c) => {
+  const user = c.get('user');
+  const pageIdQuery = c.req.query('pageId');
+  const pageId = pageIdQuery?.trim();
+
+  try {
+    const sql = createSql(c.env);
+
+    if (pageId) {
+      const monitoredPage = await getMonitoredPageById(sql, pageId);
+
+      if (!monitoredPage) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Monitored page not found',
+        }, 404);
+      }
+
+      if (monitoredPage.orgId !== user.orgId) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Forbidden',
+        }, 403);
+      }
+    }
+
+    const timing = await getOptimalTimingSnapshot(sql, user.orgId, pageId || undefined);
+
+    return c.json<ApiResponse<OrganicViralTimingSnapshot>>({
+      success: true,
+      data: timing,
+    });
+  } catch (error) {
+    console.error('Error fetching optimal organic timing:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch optimal timing',
     }, 500);
   }
 });
