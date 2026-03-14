@@ -1,5 +1,9 @@
 #!/usr/bin/env tsx
 
+import { execFile } from 'child_process';
+import { access, readFile, unlink } from 'fs/promises';
+import os from 'os';
+import { join } from 'path';
 import pg from 'pg';
 
 import { normalizeFBUrl, sleep } from './utils.js';
@@ -7,11 +11,6 @@ import { normalizeFBUrl, sleep } from './utils.js';
 const DEFAULT_LIMIT = 20;
 const POST_DELAY_MS = 2_000;
 const DEFAULT_API_BASE_URL = 'https://synthetica-api.ashwinsokke.workers.dev';
-const DEFAULT_USER_AGENT =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
-const HTML_ACCEPT_HEADER =
-  'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
-const VIDEO_ACCEPT_HEADER = 'video/*,*/*;q=0.8';
 
 type UploadRouteStyle = 'page-and-post' | 'post-only';
 
@@ -186,204 +185,54 @@ async function getPostsToEnrich(
   return result.rows;
 }
 
-function buildFacebookPageCandidates(postUrl: string): string[] {
-  const normalizedUrl = normalizeFBUrl(postUrl);
-  const candidates = new Set<string>();
+async function downloadFacebookVideo(post: PendingPost): Promise<DownloadedVideo> {
+  const sourceUrl = normalizeFBUrl(post.post_url);
+  const tempFileName = `synthetica-${post.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-${Date.now()}.mp4`;
+  const outputPath = join(os.tmpdir(), tempFileName);
 
   try {
-    const parsedUrl = new URL(normalizedUrl);
+    await new Promise<void>((resolve, reject) => {
+      execFile(
+        'yt-dlp',
+        [
+          '-f',
+          'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+          '--merge-output-format',
+          'mp4',
+          '-o',
+          outputPath,
+          sourceUrl,
+        ],
+        { maxBuffer: 10 * 1024 * 1024 },
+        (error) => {
+          if (error) {
+            reject(new UnavailableError(`yt-dlp failed for ${sourceUrl}`));
+            return;
+          }
 
-    if (parsedUrl.hostname === 'fb.watch') {
-      const watchId = parsedUrl.pathname.split('/').filter(Boolean)[0];
-      if (watchId) {
-        for (const host of ['m.facebook.com', 'mbasic.facebook.com', 'www.facebook.com']) {
-          const variant = new URL(`https://${host}/watch/`);
-          variant.searchParams.set('v', watchId);
-          candidates.add(variant.toString());
+          resolve();
         }
-      }
-    }
-
-    if (parsedUrl.hostname.endsWith('facebook.com')) {
-      for (const host of ['m.facebook.com', 'mbasic.facebook.com', 'www.facebook.com']) {
-        const variant = new URL(parsedUrl.toString());
-        variant.hostname = host;
-        candidates.add(variant.toString());
-      }
-    }
-  } catch {
-    candidates.add(normalizedUrl);
-    return [...candidates];
-  }
-
-  candidates.add(normalizedUrl);
-  return [...candidates];
-}
-
-function decodeHtmlEntities(value: string): string {
-  return value
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
-}
-
-function decodeEscapedUrl(value: string): string {
-  return decodeHtmlEntities(value)
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
-    .replace(/\\\//g, '/')
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, '\\');
-}
-
-function sanitizeVideoUrl(candidate: string): string | null {
-  const decoded = decodeEscapedUrl(candidate.trim());
-
-  try {
-    const parsed = new URL(decoded);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
-function extractVideoUrlCandidates(html: string): string[] {
-  const patterns = [
-    /"playable_url_quality_hd":"([^"]+)"/g,
-    /"browser_native_hd_url":"([^"]+)"/g,
-    /"playable_url":"([^"]+)"/g,
-    /"browser_native_sd_url":"([^"]+)"/g,
-    /"video_url":"([^"]+)"/g,
-    /<meta[^>]+property=["']og:video(?::url)?["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+name=["']twitter:player:stream["'][^>]+content=["']([^"']+)["']/gi,
-    new RegExp(String.raw`https?:\\/\\/[A-Za-z0-9./_%?=&-]+\.mp4[^"'\\s<]*`, 'g'),
-  ];
-
-  const urls = new Set<string>();
-
-  for (const pattern of patterns) {
-    for (const match of html.matchAll(pattern)) {
-      const rawValue = match[1] ?? match[0];
-      if (!rawValue) {
-        continue;
-      }
-
-      const sanitized = sanitizeVideoUrl(rawValue);
-      if (sanitized) {
-        urls.add(sanitized);
-      }
-    }
-  }
-
-  return [...urls];
-}
-
-async function fetchHtml(url: string): Promise<string | null> {
-  try {
-    const response = await fetch(url, {
-      headers: {
-        accept: HTML_ACCEPT_HEADER,
-        'accept-language': 'en-US,en;q=0.9',
-        'user-agent': DEFAULT_USER_AGENT,
-      },
-      redirect: 'follow',
+      );
     });
 
-    if (!response.ok) {
-      return null;
+    await access(outputPath);
+    const buffer = await readFile(outputPath);
+
+    return {
+      buffer,
+      contentType: 'video/mp4',
+      filename: 'video.mp4',
+      sourceUrl,
+    };
+  } catch (error) {
+    if (error instanceof UnavailableError) {
+      throw error;
     }
 
-    return await response.text();
-  } catch {
-    return null;
+    throw new UnavailableError(`No downloadable Facebook video found for ${sourceUrl}`);
+  } finally {
+    await unlink(outputPath).catch(() => undefined);
   }
-}
-
-function inferVideoFilename(postId: string, videoUrl: string, contentType: string): string {
-  try {
-    const parsedUrl = new URL(videoUrl);
-    const pathSegment = parsedUrl.pathname.split('/').filter(Boolean).pop();
-    if (pathSegment && pathSegment.includes('.')) {
-      return pathSegment;
-    }
-  } catch {
-    // Fall through to extension inference.
-  }
-
-  const extension = contentType.includes('webm')
-    ? 'webm'
-    : contentType.includes('quicktime')
-      ? 'mov'
-      : 'mp4';
-
-  return `${postId}.${extension}`;
-}
-
-async function downloadVideoFile(postId: string, videoUrls: string[]): Promise<DownloadedVideo | null> {
-  for (const videoUrl of videoUrls) {
-    try {
-      const response = await fetch(videoUrl, {
-        headers: {
-          accept: VIDEO_ACCEPT_HEADER,
-          referer: 'https://www.facebook.com/',
-          'user-agent': DEFAULT_USER_AGENT,
-        },
-        redirect: 'follow',
-      });
-
-      if (!response.ok) {
-        continue;
-      }
-
-      const arrayBuffer = await response.arrayBuffer();
-      if (arrayBuffer.byteLength === 0) {
-        continue;
-      }
-
-      const contentTypeHeader = response.headers.get('content-type') ?? 'video/mp4';
-      const contentType = contentTypeHeader.split(';')[0]?.trim() || 'video/mp4';
-      const filename = inferVideoFilename(postId, videoUrl, contentType);
-
-      return {
-        buffer: Buffer.from(arrayBuffer),
-        contentType,
-        filename,
-        sourceUrl: videoUrl,
-      };
-    } catch {
-      continue;
-    }
-  }
-
-  return null;
-}
-
-async function downloadFacebookVideo(post: PendingPost): Promise<DownloadedVideo> {
-  const candidatePages = buildFacebookPageCandidates(post.post_url);
-
-  for (const pageUrl of candidatePages) {
-    const html = await fetchHtml(pageUrl);
-    if (!html) {
-      continue;
-    }
-
-    const candidateVideoUrls = extractVideoUrlCandidates(html);
-    if (!candidateVideoUrls.length) {
-      continue;
-    }
-
-    const video = await downloadVideoFile(post.id, candidateVideoUrls);
-    if (video) {
-      return video;
-    }
-  }
-
-  throw new UnavailableError('No downloadable Facebook video URL found');
 }
 
 function extractUploadKey(payload: unknown): string | null {
