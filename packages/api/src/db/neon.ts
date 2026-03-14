@@ -1238,4 +1238,316 @@ export async function getScansByOrg(
   return rows.map((row) => mapOrganicViralScan(row as Record<string, unknown>));
 }
 
+export type FBPostMediaType = 'video' | 'image' | 'link' | 'carousel';
+export type FBPostEnrichmentStatus = 'pending' | 'enriched' | 'failed' | 'unavailable';
+
+export interface EnrichedFBOrganicPost extends FBOrganicPost {
+  mediaType: FBPostMediaType | null;
+  mediaUrl: string | null;
+  r2VideoKey: string | null;
+  r2OriginalKey: string | null;
+  mediaWidth: number | null;
+  mediaHeight: number | null;
+  enrichmentStatus: FBPostEnrichmentStatus;
+  enrichedAt: string | null;
+}
+
+export interface UpdatePostMediaInput {
+  mediaType?: FBPostMediaType | null;
+  mediaUrl?: string | null;
+  r2VideoKey?: string | null;
+  r2OriginalKey?: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  enrichmentStatus?: FBPostEnrichmentStatus;
+  enrichedAt?: string | null;
+}
+
+export interface UpdatePostEnrichmentInput {
+  caption?: string | null;
+  likesCount?: number;
+  commentsCount?: number;
+  sharesCount?: number;
+  viralScore?: number;
+  rawEngagement?: number;
+  postedAt?: string | null;
+  enrichmentStatus?: FBPostEnrichmentStatus;
+  enrichedAt?: string | null;
+}
+
+export interface PagePostsQueryOptions {
+  page?: number;
+  pageSize?: number;
+  postType?: string;
+  mediaType?: FBPostMediaType;
+  enrichmentStatus?: FBPostEnrichmentStatus;
+  minViralScore?: number;
+  scanId?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sortBy?: 'postedAt' | 'scrapedAt' | 'viralScore' | 'rawEngagement' | 'likesCount' | 'commentsCount' | 'sharesCount' | 'createdAt' | 'updatedAt';
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface PaginatedPagePosts {
+  posts: EnrichedFBOrganicPost[];
+  total: number;
+}
+
+function mapEnrichedFBOrganicPost(row: Record<string, unknown>): EnrichedFBOrganicPost {
+  return {
+    ...mapFBOrganicPost(row),
+    mediaType: (row['media_type'] as FBPostMediaType | null) ?? null,
+    mediaUrl: toNullableString(row['media_url']),
+    r2VideoKey: toNullableString(row['r2_video_key']),
+    r2OriginalKey: toNullableString(row['r2_original_key']),
+    mediaWidth: toNullableNumber(row['media_width']),
+    mediaHeight: toNullableNumber(row['media_height']),
+    enrichmentStatus: String(row['enrichment_status'] ?? 'pending') as FBPostEnrichmentStatus,
+    enrichedAt: toNullableString(row['enriched_at']),
+  };
+}
+
+export async function updatePostMedia(
+  sql: NeonQueryFunction<false, false>,
+  postId: string | number,
+  mediaData: UpdatePostMediaInput
+): Promise<EnrichedFBOrganicPost | null> {
+  const setClauses: string[] = [];
+  const values: NeonParam[] = [];
+
+  if (mediaData.mediaType !== undefined) {
+    values.push(mediaData.mediaType);
+    setClauses.push(`media_type = $${values.length}`);
+  }
+  if (mediaData.mediaUrl !== undefined) {
+    values.push(mediaData.mediaUrl);
+    setClauses.push(`media_url = $${values.length}`);
+  }
+  if (mediaData.r2VideoKey !== undefined) {
+    values.push(mediaData.r2VideoKey);
+    setClauses.push(`r2_video_key = $${values.length}`);
+  }
+  if (mediaData.r2OriginalKey !== undefined) {
+    values.push(mediaData.r2OriginalKey);
+    setClauses.push(`r2_original_key = $${values.length}`);
+  }
+  if (mediaData.mediaWidth !== undefined) {
+    values.push(mediaData.mediaWidth);
+    setClauses.push(`media_width = $${values.length}`);
+  }
+  if (mediaData.mediaHeight !== undefined) {
+    values.push(mediaData.mediaHeight);
+    setClauses.push(`media_height = $${values.length}`);
+  }
+  if (mediaData.enrichmentStatus !== undefined) {
+    values.push(mediaData.enrichmentStatus);
+    setClauses.push(`enrichment_status = $${values.length}`);
+  }
+  if (mediaData.enrichedAt !== undefined) {
+    values.push(mediaData.enrichedAt);
+    setClauses.push(`enriched_at = $${values.length}`);
+  }
+
+  if (setClauses.length === 0) {
+    const rows = await sql`
+      SELECT *
+      FROM fb_organic_posts
+      WHERE id = ${postId}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    return row ? mapEnrichedFBOrganicPost(row as Record<string, unknown>) : null;
+  }
+
+  values.push(postId);
+  const rows = await sql(
+    `UPDATE fb_organic_posts
+     SET ${setClauses.join(', ')}, updated_at = NOW()
+     WHERE id = $${values.length}
+     RETURNING *`,
+    values
+  );
+
+  const row = rows[0];
+  return row ? mapEnrichedFBOrganicPost(row as Record<string, unknown>) : null;
+}
+
+export async function getPostsNeedingEnrichment(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string,
+  limit: number = 50
+): Promise<EnrichedFBOrganicPost[]> {
+  const safeLimit = Math.max(1, Math.min(100, limit));
+  const rows = await sql`
+    SELECT *
+    FROM fb_organic_posts
+    WHERE org_id = ${orgId}
+      AND enrichment_status = 'pending'
+    ORDER BY created_at ASC
+    LIMIT ${safeLimit}
+  `;
+
+  return rows.map((row) => mapEnrichedFBOrganicPost(row as Record<string, unknown>));
+}
+
+export async function updatePostEnrichment(
+  sql: NeonQueryFunction<false, false>,
+  postId: string | number,
+  enrichmentData: UpdatePostEnrichmentInput
+): Promise<EnrichedFBOrganicPost | null> {
+  const setClauses: string[] = [];
+  const values: NeonParam[] = [];
+
+  if (enrichmentData.caption !== undefined) {
+    values.push(enrichmentData.caption);
+    setClauses.push(`caption = $${values.length}`);
+  }
+  if (enrichmentData.likesCount !== undefined) {
+    values.push(enrichmentData.likesCount);
+    setClauses.push(`likes_count = $${values.length}`);
+  }
+  if (enrichmentData.commentsCount !== undefined) {
+    values.push(enrichmentData.commentsCount);
+    setClauses.push(`comments_count = $${values.length}`);
+  }
+  if (enrichmentData.sharesCount !== undefined) {
+    values.push(enrichmentData.sharesCount);
+    setClauses.push(`shares_count = $${values.length}`);
+  }
+  if (enrichmentData.viralScore !== undefined) {
+    values.push(enrichmentData.viralScore);
+    setClauses.push(`viral_score = $${values.length}`);
+  }
+  if (enrichmentData.rawEngagement !== undefined) {
+    values.push(enrichmentData.rawEngagement);
+    setClauses.push(`raw_engagement = $${values.length}`);
+  }
+  if (enrichmentData.postedAt !== undefined) {
+    values.push(enrichmentData.postedAt);
+    setClauses.push(`posted_at = $${values.length}`);
+  }
+  if (enrichmentData.enrichmentStatus !== undefined) {
+    values.push(enrichmentData.enrichmentStatus);
+    setClauses.push(`enrichment_status = $${values.length}`);
+  }
+  if (enrichmentData.enrichedAt !== undefined) {
+    values.push(enrichmentData.enrichedAt);
+    setClauses.push(`enriched_at = $${values.length}`);
+  }
+
+  if (setClauses.length === 0) {
+    const rows = await sql`
+      SELECT *
+      FROM fb_organic_posts
+      WHERE id = ${postId}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    return row ? mapEnrichedFBOrganicPost(row as Record<string, unknown>) : null;
+  }
+
+  values.push(postId);
+  const rows = await sql(
+    `UPDATE fb_organic_posts
+     SET ${setClauses.join(', ')}, updated_at = NOW()
+     WHERE id = $${values.length}
+     RETURNING *`,
+    values
+  );
+
+  const row = rows[0];
+  return row ? mapEnrichedFBOrganicPost(row as Record<string, unknown>) : null;
+}
+
+export async function getPagePosts(
+  sql: NeonQueryFunction<false, false>,
+  pageId: string,
+  options?: PagePostsQueryOptions
+): Promise<PaginatedPagePosts> {
+  const conditions: string[] = ['page_id = $1'];
+  const values: NeonParam[] = [pageId];
+
+  if (options?.postType) {
+    values.push(options.postType);
+    conditions.push(`post_type = $${values.length}`);
+  }
+
+  if (options?.mediaType) {
+    values.push(options.mediaType);
+    conditions.push(`media_type = $${values.length}`);
+  }
+
+  if (options?.enrichmentStatus) {
+    values.push(options.enrichmentStatus);
+    conditions.push(`enrichment_status = $${values.length}`);
+  }
+
+  if (options?.minViralScore !== undefined) {
+    values.push(options.minViralScore);
+    conditions.push(`viral_score >= $${values.length}`);
+  }
+
+  if (options?.scanId) {
+    values.push(options.scanId);
+    conditions.push(`scan_id = $${values.length}`);
+  }
+
+  if (options?.search) {
+    values.push(`%${options.search}%`);
+    conditions.push(`(caption ILIKE $${values.length} OR post_url ILIKE $${values.length})`);
+  }
+
+  if (options?.dateFrom) {
+    values.push(options.dateFrom);
+    conditions.push(`COALESCE(posted_at, created_at) >= $${values.length}`);
+  }
+
+  if (options?.dateTo) {
+    values.push(options.dateTo);
+    conditions.push(`COALESCE(posted_at, created_at) <= $${values.length}`);
+  }
+
+  const whereClause = conditions.join(' AND ');
+  const page = Math.max(1, options?.page ?? 1);
+  const pageSize = Math.max(1, Math.min(100, options?.pageSize ?? 20));
+  const offset = (page - 1) * pageSize;
+  const sortColumns: Record<NonNullable<PagePostsQueryOptions['sortBy']>, string> = {
+    postedAt: 'posted_at',
+    scrapedAt: 'scraped_at',
+    viralScore: 'viral_score',
+    rawEngagement: 'raw_engagement',
+    likesCount: 'likes_count',
+    commentsCount: 'comments_count',
+    sharesCount: 'shares_count',
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  };
+  const sortBy = options?.sortBy ?? 'postedAt';
+  const sortColumn = sortColumns[sortBy] ?? 'posted_at';
+  const sortOrder = options?.sortOrder === 'asc' ? 'ASC' : 'DESC';
+
+  const countRows = await sql(
+    `SELECT COUNT(*) as count
+     FROM fb_organic_posts
+     WHERE ${whereClause}`,
+    values
+  );
+
+  const rows = await sql(
+    `SELECT *
+     FROM fb_organic_posts
+     WHERE ${whereClause}
+     ORDER BY ${sortColumn} ${sortOrder} NULLS LAST, created_at DESC
+     LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+    [...values, pageSize, offset]
+  );
+
+  return {
+    posts: rows.map((row) => mapEnrichedFBOrganicPost(row as Record<string, unknown>)),
+    total: toNumber(countRows[0]?.['count']),
+  };
+}
+
 export type NeonClient = ReturnType<typeof createNeonClient>;
