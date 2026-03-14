@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   addMonitoredPage,
@@ -644,14 +645,22 @@ export default function OrganicViralPage() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleDeletePage(page)}
-                        disabled={deletingPageId === page.id}
-                        className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-error)] transition-colors hover:bg-[var(--color-error-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {deletingPageId === page.id ? 'Removing...' : 'Delete'}
-                      </button>
+                      <div className="flex flex-wrap gap-3">
+                        <Link
+                          href={`/dashboard/organic-viral/pages/${encodeURIComponent(page.id)}`}
+                          className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)]"
+                        >
+                          View posts
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeletePage(page)}
+                          disabled={deletingPageId === page.id}
+                          className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-error)] transition-colors hover:bg-[var(--color-error-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {deletingPageId === page.id ? 'Removing...' : 'Delete'}
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))}
