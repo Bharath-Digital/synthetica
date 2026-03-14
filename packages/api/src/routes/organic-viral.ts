@@ -1314,19 +1314,11 @@ export function r2KeyToMediaUrl(r2Key: string | null): string | null {
   return `/api/v1/organic-viral/media/${path}`;
 }
 
-// Module-level base URL — set from first request's origin
-let _apiOrigin: string | null = null;
-export function setApiOrigin(url: string) {
-  if (!_apiOrigin) {
-    try { _apiOrigin = new URL(url).origin; } catch { /* ignore */ }
-  }
-}
-
 function toAbsoluteApiUrl(relativeUrl: string | null): string | null {
   if (!relativeUrl) return null;
   if (relativeUrl.startsWith('http://') || relativeUrl.startsWith('https://')) return relativeUrl;
-  if (relativeUrl.startsWith('/api/') && _apiOrigin) {
-    return `${_apiOrigin}${relativeUrl}`;
+  if (relativeUrl.startsWith('/api/')) {
+    return `https://synthetica-api.ashwinsokke.workers.dev${relativeUrl}`;
   }
   return relativeUrl;
 }
