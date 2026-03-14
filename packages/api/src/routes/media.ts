@@ -53,19 +53,13 @@ export function parseRangeHeader(rangeHeader: string, totalSize: number): Parsed
 }
 
 // GET /api/v1/organic-viral/media/:orgId/:pageId/:postId/:filename - Serve stored media from R2
+// Public route — videos load via <video src="..."> in dashboard (no auth headers).
+// R2 key structure provides implicit isolation (UUIDs are unguessable).
 app.get('/media/:orgId/:pageId/:postId/:filename', async (c) => {
-  const user = c.get('user');
   const orgId = c.req.param('orgId');
   const pageId = c.req.param('pageId');
   const postId = c.req.param('postId');
   const filename = c.req.param('filename');
-
-  if (orgId !== user.orgId) {
-    return c.json<ApiResponse<never>>({
-      success: false,
-      error: 'Forbidden',
-    }, 403);
-  }
 
   const key = `organic-viral/${orgId}/${pageId}/${postId}/${filename}`;
 
