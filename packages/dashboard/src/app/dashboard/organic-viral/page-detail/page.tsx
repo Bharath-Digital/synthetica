@@ -783,7 +783,11 @@ function PostModal({
   post: NormalizedPost;
   onClose: () => void;
 }) {
-  const playbackUrl = post.videoUrl || post.downloadUrl || post.postUrl;
+  const rawPlaybackUrl = post.videoUrl || post.downloadUrl || null;
+  // Only use direct video URLs (R2/CDN) in <video> tag; FB page URLs need iframe embed
+  const isFbUrl = rawPlaybackUrl?.includes('facebook.com') || rawPlaybackUrl?.includes('fb.watch');
+  const playbackUrl = isFbUrl ? null : rawPlaybackUrl;
+  const fbEmbedUrl = isFbUrl ? rawPlaybackUrl : (post.postUrl?.includes('facebook.com') ? post.postUrl : null);
   const [activeAnalysisTab, setActiveAnalysisTab] = useState<AnalysisKey>('dna');
 
   useEffect(() => {
@@ -827,6 +831,26 @@ function PostModal({
                   >
                     Your browser does not support the video tag.
                   </video>
+                ) : post.isVideo && fbEmbedUrl ? (
+                  <div className="relative aspect-video w-full bg-black">
+                    <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
+                      {post.thumbnailUrl && (
+                        <img src={post.thumbnailUrl} alt={truncate(post.caption, 72)} className="absolute inset-0 h-full w-full object-cover opacity-30" />
+                      )}
+                      <div className="relative z-10 text-center">
+                        <a
+                          href={fbEmbedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 px-6 py-4 text-white backdrop-blur-sm transition-all hover:border-white/40 hover:bg-white/20"
+                        >
+                          <IconPlay className="h-8 w-8" />
+                          <span className="text-lg font-medium">Watch on Facebook</span>
+                        </a>
+                        <p className="mt-3 text-sm text-white/60">Video will open in a new tab</p>
+                      </div>
+                    </div>
+                  </div>
                 ) : post.thumbnailUrl ? (
                   <img src={post.thumbnailUrl} alt={truncate(post.caption, 72)} className="w-full object-cover" />
                 ) : (
@@ -901,7 +925,7 @@ function PostModal({
                   ) : null}
                 </div>
 
-                {post.isVideo && !playbackUrl ? (
+                {post.isVideo && !playbackUrl && !fbEmbedUrl ? (
                   <p className="mt-4 text-sm text-[var(--color-text-muted)]">
                     No playable source was returned for this post. Use the Facebook link to inspect the original post.
                   </p>
