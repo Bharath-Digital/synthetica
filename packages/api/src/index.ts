@@ -73,7 +73,13 @@ app.use('/api/v1/demographics/*', authMiddleware);
 app.use('/api/v1/personas/*', authMiddleware);
 app.use('/api/v1/predictions/*', authMiddleware);
 app.use('/api/v1/ad-reception/*', authMiddleware);
-app.use('/api/v1/organic-viral/*', authMiddleware);
+// Auth for organic-viral — skip media routes (public, videos load via <video src>)
+app.use('/api/v1/organic-viral/*', async (c, next) => {
+  if (c.req.path.includes('/media/')) {
+    return next();
+  }
+  return authMiddleware(c, next);
+});
 app.use('/api/v1/batch/*', authMiddleware);
 app.use('/api/v1/media-upload/*', authMiddleware);
 app.use('/api/v1/crawl/*', authMiddleware);
