@@ -878,6 +878,15 @@ function mapMonitoredFBPage(row: Record<string, unknown>): MonitoredFBPage {
  * Convert an R2 key like "organic-viral/orgId/pageId/postId/video.mp4"
  * into the serving URL "/api/v1/organic-viral/media/orgId/pageId/postId/video.mp4"
  */
+const API_ORIGIN = 'https://synthetica-api.ashwinsokke.workers.dev';
+
+function toAbsoluteApiUrl(relativeUrl: string | null): string | null {
+  if (!relativeUrl) return null;
+  if (relativeUrl.startsWith('http://') || relativeUrl.startsWith('https://')) return relativeUrl;
+  if (relativeUrl.startsWith('/api/')) return `${API_ORIGIN}${relativeUrl}`;
+  return relativeUrl;
+}
+
 export function r2KeyToMediaUrl(r2Key: string | null): string | null {
   if (!r2Key) return null;
   const prefix = 'organic-viral/';
@@ -888,7 +897,7 @@ export function r2KeyToMediaUrl(r2Key: string | null): string | null {
   if (segments.length !== 4 || segments.some((segment) => segment.length === 0)) {
     return null;
   }
-  return `/api/v1/organic-viral/media/${path}`;
+  return `${API_ORIGIN}/api/v1/organic-viral/media/${path}`;
 }
 
 export function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
@@ -908,7 +917,7 @@ export function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & 
     viralScore: Number(row['viral_score'] ?? 0),
     rawEngagement: toNumber(row['raw_engagement']),
     videoDurationSec: toNullableNumber(row['video_duration_sec']),
-    thumbnailUrl: toNullableString(row['thumbnail_url']),
+    thumbnailUrl: toAbsoluteApiUrl(toNullableString(row['thumbnail_url'])),
     r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
     perceptualHash: toNullableString(row['perceptual_hash']),
     mediaType: (row['media_type'] as FBOrganicPost['mediaType']) ?? null,
