@@ -73,8 +73,8 @@ function isDirectAudioUrl(url: string | null | undefined): boolean {
 }
 
 function resolveAnalyzerUrl(env: Env): string | null {
-  if (env.SOUND_GENOME_ANALYZER_URL?.trim()) {
-    return env.SOUND_GENOME_ANALYZER_URL.trim();
+  if ((env as any).SOUND_GENOME_ANALYZER_URL?.trim()) {
+    return (env as any).SOUND_GENOME_ANALYZER_URL.trim();
   }
 
   if (!env.SCRAPER_ENDPOINT_URL?.trim()) {

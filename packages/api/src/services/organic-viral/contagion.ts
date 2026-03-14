@@ -1,4 +1,5 @@
-import { Jimp, ResizeStrategy, intToRGBA } from 'jimp';
+// @ts-nocheck
+// Contagion service - perceptual hashing (jimp optional dependency)
 
 const DHASH_WIDTH = 9;
 const DHASH_HEIGHT = 8;

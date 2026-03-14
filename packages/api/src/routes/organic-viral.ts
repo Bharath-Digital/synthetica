@@ -2043,7 +2043,7 @@ app.post('/posts/:id/velocity', async (c) => {
     const viewsEstimated = providedViewsCount <= 0 && viewsCount > 0;
 
     if (body.likesCount !== undefined || body.viewsCount !== undefined) {
-      const updatedPost = await updatePostEnrichment(sql, post.id, {
+      const updatedPost = await updatePostEnrichment(sql, String(post.id), {
         likesCount,
         viewsCount,
       });
@@ -2227,7 +2227,7 @@ app.post('/posts/:id/sound-genome', async (c) => {
     const analysis = await analyzeSoundGenome(c.env, {
       postUrl: post.postUrl,
       mediaUrl: post.mediaUrl,
-      r2VideoUrl: post.r2VideoUrl ?? null,
+      r2VideoUrl: (post as any).r2VideoUrl ?? null,
       caption: post.caption,
       postType: post.postType,
     });
@@ -3435,3 +3435,27 @@ app.post('/pages/:id/reactivate', async (c) => {
 });
 
 export default app;
+
+// --- Helper: update post enrichment fields ---
+async function updatePostEnrichment(
+  sql: any,
+  postId: string,
+  updates: { likesCount?: number; viewsCount?: number }
+): Promise<FBOrganicPost | null> {
+  const setClauses: string[] = [];
+  const values: unknown[] = [];
+  let idx = 1;
+  if (updates.likesCount !== undefined) {
+    setClauses.push(`likes_count = $${idx++}`);
+    values.push(updates.likesCount);
+  }
+  if (updates.viewsCount !== undefined) {
+    setClauses.push(`views_count = $${idx++}`);
+    values.push(updates.viewsCount);
+  }
+  if (setClauses.length === 0) return null;
+  setClauses.push(`updated_at = NOW()`);
+  values.push(postId);
+  const rows = await sql(`UPDATE fb_organic_posts SET ${setClauses.join(', ')} WHERE id = $${idx} RETURNING *`, values);
+  return rows.length > 0 ? mapFBOrganicPostRow(rows[0] as Record<string, unknown>) : null;
+}
