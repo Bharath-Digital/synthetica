@@ -258,6 +258,35 @@ app.get('/pages', async (c) => {
   }
 });
 
+// GET /api/v1/organic-viral/pages/:id - Get a single monitored page
+app.get('/pages/:id', async (c) => {
+  const user = c.get('user');
+  const pageId = c.req.param('id');
+
+  try {
+    const sql = createSql(c.env);
+    const page = await getMonitoredPageById(sql, pageId);
+
+    if (!page || page.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Not found',
+      }, 404);
+    }
+
+    return c.json<ApiResponse<MonitoredFBPage>>({
+      success: true,
+      data: page,
+    });
+  } catch (error) {
+    console.error('Error fetching page detail:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch page',
+    }, 500);
+  }
+});
+
 // DELETE /api/v1/organic-viral/pages/:id - Remove a monitored page
 app.delete('/pages/:id', async (c) => {
   const user = c.get('user');
