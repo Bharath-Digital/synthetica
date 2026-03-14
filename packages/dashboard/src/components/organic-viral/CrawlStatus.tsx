@@ -172,8 +172,8 @@ export default function CrawlStatus({ apiUrl, authToken, onRefresh }: CrawlStatu
             { label: 'Running', value: summary.running, color: '#3b82f6', icon: '🔄' },
             { label: 'Queued', value: summary.queued, color: '#f59e0b', icon: '⏳' },
             { label: 'Completed', value: summary.completed, color: '#10b981', icon: '✅' },
-            { label: 'Total Reels', value: summary.totalReelsFromCrawls, color: '#8b5cf6', icon: '🎬' },
-            { label: 'Posts in DB', value: summary.totalPostsInDb, color: '#6366f1', icon: '📊' },
+            { label: 'Reels Found', value: summary.totalReelsFromCrawls, color: '#8b5cf6', icon: '🎬' },
+            { label: 'All Posts', value: summary.totalPostsInDb, color: '#6366f1', icon: '📊' },
           ].map(stat => (
             <div key={stat.label} style={{
               padding: '16px', borderRadius: '12px',

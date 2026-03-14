@@ -166,12 +166,40 @@ Repeat up to ${maxInstances} times:
 - 3 consecutive instances with 0 new reels, OR
 - ${maxInstances} instances used
 
-### Phase 3: Posts Tab (1 instance)
+### Phase 3: Posts Tab — Regular Posts, Photos, Links (2-3 instances)
+**IMPORTANT: Many pages have mostly photo/text posts, not reels. This phase catches ALL non-reel content.**
+
+**Instance A:**
 1. \`camofox_create_tab(url="${pageUrl}")\`
-2. Close login dialog
-3. Scroll down 2-3 times (800px each, 2s between)
-4. Snapshot → extract regular posts (non-reel) with engagement
-5. Close tab
+2. Close login dialog if it appears
+3. Scroll down slowly 3-4 times (\`camofox_scroll(tabId, "down", 800)\`, wait 2s between)
+4. \`camofox_snapshot(tabId)\` → extract ALL posts visible:
+   - **Photo posts**: Look for image thumbnails + engagement counts (likes, comments, shares)
+   - **Text posts**: Status updates with engagement
+   - **Link posts**: Shared articles with preview cards
+   - **Video posts** (non-reel): Embedded videos in timeline
+5. For each post, extract: post URL (from timestamp link or "See more" link), post type (photo/text/link/video), likes, comments, shares, caption/text, image URL if visible
+6. Close tab
+
+**Instance B (if login wall didn't trigger on A):**
+7. Open fresh tab to same page URL
+8. Scroll past where Instance A stopped (scroll 5-6 times quickly)
+9. Extract new posts not seen in Instance A
+10. Close tab
+
+**Data format for regular posts:**
+\`\`\`json
+{
+  "url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0...",
+  "type": "photo",  
+  "likes": NUMBER,
+  "comments": NUMBER,
+  "shares": NUMBER,
+  "caption": "Post text content...",
+  "imageUrl": "https://scontent..."  
+}
+\`\`\`
+Valid types: "photo", "text", "link", "video", "carousel"
 
 ### Phase 4: Write Results
 Write ALL collected data as JSON array to: \`${resultsFile}\`
