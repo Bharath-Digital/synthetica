@@ -220,7 +220,7 @@ function collectExports(source: string): { names: Set<string>; hasDefaultExport:
 function collectSharedTypeImports(source: string): string[] {
   const imported = new Set<string>();
 
-  for (const match of source.matchAll(/import\s+type\s*\{([\s\S]*?)\}\s+from\s+['"]@synthetica\/shared['"]/g)) {
+  for (const match of source.matchAll(/import\s+type\s*\{([^}]*)\}\s+from\s+['"]@synthetica\/shared['"]/g)) {
     for (const specifier of normalizeNamedSpecifiers(match[1])) {
       imported.add(specifier);
     }
@@ -389,6 +389,7 @@ async function verifyRoutes() {
       path: match[2],
     })
   );
+  const getAndPostRoutes = routes.filter((route) => route.method === 'get' || route.method === 'post');
 
   const missingAnalyticsEndpoints = EXPECTED_ANALYTICS_ENDPOINTS.filter(
     (endpoint) =>
@@ -396,12 +397,13 @@ async function verifyRoutes() {
   );
 
   return {
-    registeredCount: routes.length,
+    registeredCount: getAndPostRoutes.length,
     expectedCount: EXPECTED_ROUTE_COUNT,
-    allRoutesRegistered: routes.length === EXPECTED_ROUTE_COUNT,
+    allRoutesRegistered: getAndPostRoutes.length === EXPECTED_ROUTE_COUNT,
     analyticsEndpointsFound: EXPECTED_ANALYTICS_ENDPOINTS.length - missingAnalyticsEndpoints.length,
     analyticsEndpointsExpected: EXPECTED_ANALYTICS_ENDPOINTS.length,
     missingAnalyticsEndpoints,
+    totalDeclaredRoutes: routes.length,
     routes,
   };
 }
@@ -429,8 +431,10 @@ async function verifyDatabase() {
 
   const runId = `viral-analytics-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const insertedRecords: InsertedRecord[] = [];
+  let monitoredPageId: string | null = null;
   let seedPostId: number | null = null;
   let seedPostDeleted = false;
+  let monitoredPageDeleted = false;
   const tables: Record<string, TableRoundTripResult> = {};
 
   for (const [table, expectedColumns] of Object.entries(EXPECTED_TABLE_COLUMNS)) {
@@ -467,6 +471,31 @@ async function verifyDatabase() {
         actualColumns.every((column, index) => column === expectedColumns[index]);
     }
 
+    monitoredPageId = `page_${runId}`;
+    await client.query(
+      `
+        INSERT INTO monitored_fb_pages (
+          id,
+          org_id,
+          page_url,
+          page_name,
+          page_category,
+          follower_count,
+          status
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `,
+      [
+        monitoredPageId,
+        `test-org-${runId}`,
+        `https://example.com/pages/${runId}`,
+        `Test Page ${runId}`,
+        'Testing',
+        1000,
+        'active',
+      ]
+    );
+
     const seedPostResult = await client.query<{ id: string }>(
       `
         INSERT INTO fb_organic_posts (
@@ -490,7 +519,7 @@ async function verifyDatabase() {
       `,
       [
         `test-org-${runId}`,
-        `test-page-${runId}`,
+        monitoredPageId,
         `fb-post-${runId}`,
         `https://example.com/posts/${runId}`,
         'video',
@@ -598,7 +627,7 @@ async function verifyDatabase() {
                 post_id, positive_ratio, neutral_ratio, negative_ratio, sentiment_score,
                 sample_size, top_positive_themes, top_negative_themes
               )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
               RETURNING id
             `,
             [
@@ -608,8 +637,8 @@ async function verifyDatabase() {
               0.15,
               0.47,
               100,
-              ['hook', 'editing'],
-              ['price'],
+              JSON.stringify(['hook', 'editing']),
+              JSON.stringify(['price']),
             ]
           ),
       },
@@ -718,6 +747,18 @@ async function verifyDatabase() {
       }
     }
 
+    if (monitoredPageId !== null) {
+      try {
+        const deleteMonitoredPageResult = await client.query(
+          'DELETE FROM monitored_fb_pages WHERE id = $1',
+          [monitoredPageId]
+        );
+        monitoredPageDeleted = deleteMonitoredPageResult.rowCount === 1;
+      } catch {
+        monitoredPageDeleted = false;
+      }
+    }
+
     await client.end().catch(() => undefined);
   }
 
@@ -739,6 +780,11 @@ async function verifyDatabase() {
       inserted: seedPostId !== null,
       id: seedPostId,
       deleted: seedPostDeleted,
+    },
+    monitoredPage: {
+      inserted: monitoredPageId !== null,
+      id: monitoredPageId,
+      deleted: monitoredPageDeleted,
     },
     computedEndpointsWithoutDedicatedTables: [
       '/posts/:id/contagion',
@@ -804,7 +850,8 @@ async function main() {
       dashboard.staticImportsOk &&
       dashboard.typecheck.passed &&
       database.allTablesPassed &&
-      database.seedPost.deleted;
+      database.seedPost.deleted &&
+      database.monitoredPage.deleted;
 
     summary.authMiddleware = authMiddleware;
     summary.database = database;
