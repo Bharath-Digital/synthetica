@@ -38,7 +38,7 @@ const inputFile = getArg('--input');
 const orgId = getArg('--org-id');
 const pageId = getArg('--page-id');
 const dbUrl = getArg('--db-url') || process.env.NEON_DATABASE_URL || process.env.DATABASE_URL
-  || 'postgresql://postgres:xOIqQqgVQriiseftXOjKzkdqsWgkNXVv@crossover.proxy.rlwy.net:44215/railway';
+  || (() => { console.error('Error: DATABASE_URL env var required'); process.exit(1); })();
 
 if (!orgId || !pageId) {
   log('Error: --org-id and --page-id are required');
@@ -66,6 +66,10 @@ async function main() {
   let inserted = 0, updated = 0, skipped = 0, errors = 0;
 
   for (const post of posts) {
+    if (!post.url || typeof post.url !== 'string' || !post.url.includes('facebook.com')) {
+      skipped++;
+      continue;
+    }
     try {
       const result = await pool.query(
         `INSERT INTO fb_organic_posts (org_id, page_id, post_url, post_type, caption,
@@ -106,6 +110,11 @@ async function main() {
   log(`Done: ${inserted} inserted, ${updated} updated, ${errors} errors out of ${posts.length} total`);
 
   await pool.end();
+
+  if (errors > 0) {
+    process.exitCode = 1;
+    log(`WARNING: ${errors} rows failed to insert/update`);
+  }
 }
 
 main().catch(err => {

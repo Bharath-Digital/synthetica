@@ -9,8 +9,15 @@ import type { HonoEnv } from '../types';
 
 const app = new Hono<HonoEnv>();
 
+const poolCache = new Map<string, InstanceType<typeof pg.Pool>>();
 function getPool(env: HonoEnv['Bindings']) {
-  return new pg.Pool({ connectionString: env.HYPERDRIVE?.connectionString || env.NEON_DATABASE_URL });
+  const connStr = (env.HYPERDRIVE?.connectionString || env.NEON_DATABASE_URL) as string;
+  let pool = poolCache.get(connStr);
+  if (!pool) {
+    pool = new pg.Pool({ connectionString: connStr, max: 3 });
+    poolCache.set(connStr, pool);
+  }
+  return pool;
 }
 
 // POST /batch/scan-all — trigger scan for ALL monitored pages
@@ -28,7 +35,6 @@ app.post('/scan-all', async (c) => {
     );
 
     if (!pages.rows.length) {
-      pool.end();
       return c.json({ success: true, data: { jobIds: [] as string[], message: 'No active pages' } });
     }
 
@@ -42,10 +48,8 @@ app.post('/scan-all', async (c) => {
       jobIds.push(jobId);
     }
 
-    pool.end();
     return c.json({ success: true, data: { jobIds, pagesQueued: jobIds.length } });
   } catch (error) {
-    pool.end();
     console.error('Batch scan-all error:', error);
     return c.json({ success: false, error: 'Failed to queue batch scan' }, 500);
   }
@@ -64,10 +68,8 @@ app.post('/enrich', async (c) => {
       [orgId]
     );
     const count = result.rows[0]?.count || 0;
-    pool.end();
     return c.json({ success: true, data: { postsQueued: count } });
   } catch (error) {
-    pool.end();
     console.error('Batch enrich error:', error);
     return c.json({ success: false, error: 'Failed to queue enrichment' }, 500);
   }
@@ -93,7 +95,6 @@ app.get('/status', async (c) => {
       pool.query('SELECT MAX(last_scan_at) as last_scan FROM monitored_fb_pages WHERE org_id = $1', [orgId]),
     ]);
 
-    pool.end();
     return c.json({
       success: true,
       data: {
@@ -106,7 +107,6 @@ app.get('/status', async (c) => {
       },
     });
   } catch (error) {
-    pool.end();
     console.error('Batch status error:', error);
     return c.json({ success: false, error: 'Failed to get stats' }, 500);
   }
@@ -124,10 +124,8 @@ app.delete('/failed', async (c) => {
        WHERE org_id = $1 AND enrichment_status = 'failed'`,
       [orgId]
     );
-    pool.end();
     return c.json({ success: true, data: { postsReset: result.rowCount || 0 } });
   } catch (error) {
-    pool.end();
     console.error('Batch retry error:', error);
     return c.json({ success: false, error: 'Failed to retry' }, 500);
   }

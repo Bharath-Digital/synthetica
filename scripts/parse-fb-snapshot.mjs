@@ -60,17 +60,31 @@ function parseSnapshot(text) {
     let url = null;
     const reelMatch = article.match(/\/url:\s*(https:\/\/www\.facebook\.com\/reel\/\d+)/);
     const postMatch = article.match(/\/url:\s*(https:\/\/www\.facebook\.com\/[^/]+\/posts\/[^\s?]+)/);
+    const permalinkMatch = article.match(/\/url:\s*(https:\/\/www\.facebook\.com\/permalink\.php\?[^\s]+)/);
+    const videoMatch = article.match(/\/url:\s*(https:\/\/www\.facebook\.com\/[^/]+\/videos\/\d+)/);
+    const pfbidMatch = article.match(/\/url:\s*(https:\/\/www\.facebook\.com\/[^/]+\/[^/]*pfbid[^\s?]+)/);
+    const watchMatch = article.match(/\/url:\s*(https:\/\/www\.facebook\.com\/watch\/?\?v=\d+)/);
     
     if (reelMatch) {
       url = reelMatch[1];
     } else if (postMatch) {
       url = postMatch[1];
+    } else if (permalinkMatch) {
+      url = permalinkMatch[1];
+    } else if (videoMatch) {
+      url = videoMatch[1];
+    } else if (pfbidMatch) {
+      url = pfbidMatch[1];
+    } else if (watchMatch) {
+      url = watchMatch[1];
     }
     
     if (!url) continue;
     
     // Determine type
-    const type = url.includes('/reel/') ? 'reel' : 'post';
+    const type = url.includes('/reel/') ? 'reel' 
+      : url.includes('/videos/') || url.includes('/watch') ? 'video'
+      : 'post';
     
     // Extract likes
     let likes = 0;

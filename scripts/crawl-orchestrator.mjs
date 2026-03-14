@@ -13,8 +13,8 @@
  */
 
 import pg from '../node_modules/.pnpm/pg@8.20.0/node_modules/pg/lib/index.js';
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'fs';
-import { execSync } from 'child_process';
+import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { execFileSync } from 'child_process';
 
 const args = process.argv.slice(2);
 const getArg = (name) => {
@@ -28,7 +28,7 @@ const orgId = getArg('--org-id') || '05d9d7b1-b4d4-4b5a-a084-a0480568b7a6';
 const maxReels = parseInt(getArg('--max-reels') || '200');
 const proxyEndpoint = getArg('--proxy') || '';
 const dbUrl = getArg('--db-url') || process.env.NEON_DATABASE_URL || process.env.DATABASE_URL
-  || 'postgresql://postgres:xOIqQqgVQriiseftXOjKzkdqsWgkNXVv@crossover.proxy.rlwy.net:44215/railway';
+  || (() => { console.error('Error: NEON_DATABASE_URL or DATABASE_URL env var required'); process.exit(1); })();
 
 const SCRIPTS_DIR = new URL('.', import.meta.url).pathname;
 const STATE_DIR = '/tmp';
@@ -46,7 +46,11 @@ async function getMonitoredPages(pool) {
 function getPageCrawlState(pageId) {
   const stateFile = `${STATE_DIR}/synth-crawl-state-${pageId}.json`;
   if (existsSync(stateFile)) {
-    return JSON.parse(readFileSync(stateFile, 'utf-8'));
+    try {
+      return JSON.parse(readFileSync(stateFile, 'utf-8'));
+    } catch (err) {
+      log(`WARNING: Corrupt state file for ${pageId}, skipping: ${err.message}`);
+    }
   }
   return null;
 }
@@ -112,6 +116,7 @@ async function main() {
     case 'generate-tasks': {
       const pages = await getMonitoredPages(pool);
       const taskFiles = [];
+      let taskErrors = 0;
       
       for (const page of pages) {
         const state = getPageCrawlState(page.id);
@@ -122,26 +127,31 @@ async function main() {
         // Generate task file using reel-chain-crawler
         const taskFile = `${STATE_DIR}/synth-task-${page.id}.md`;
         try {
-          const output = execSync(
-            `node ${SCRIPTS_DIR}reel-chain-crawler.mjs ` +
-            `--page-url "${page.page_url}" ` +
-            `--page-name "${page.page_name}" ` +
-            `--page-id "${page.id}" ` +
-            `--org-id "${orgId}" ` +
-            `--max-reels ${maxReels} ` +
-            (proxyEndpoint ? `--proxy "${proxyEndpoint}" ` : '') +
-            `--action generate-task`,
-            { encoding: 'utf-8', timeout: 10000 }
-          );
+          const args = [
+            `${SCRIPTS_DIR}reel-chain-crawler.mjs`,
+            '--page-url', page.page_url,
+            '--page-name', page.page_name,
+            '--page-id', page.id,
+            '--org-id', orgId,
+            '--max-reels', String(maxReels),
+            ...(proxyEndpoint ? ['--proxy', proxyEndpoint] : []),
+            '--action', 'generate-task',
+          ];
+          const output = execFileSync('node', args, { encoding: 'utf-8', timeout: 10000 });
           writeFileSync(taskFile, output);
           taskFiles.push({ pageId: page.id, pageName: page.page_name, taskFile });
           log(`  Generated task: ${taskFile}`);
         } catch (err) {
           log(`  ERROR generating task for ${page.page_name}: ${err.message}`);
+          taskErrors++;
         }
       }
       
-      console.log(JSON.stringify({ generated: taskFiles.length, taskFiles }, null, 2));
+      console.log(JSON.stringify({ generated: taskFiles.length, errors: taskErrors, taskFiles }, null, 2));
+      if (taskErrors > 0) {
+        log(`WARNING: ${taskErrors} task generation(s) failed`);
+        process.exitCode = 1;
+      }
       break;
     }
 

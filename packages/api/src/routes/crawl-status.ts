@@ -10,8 +10,16 @@ import { crawlManager } from '../services/organic-viral/crawl-manager';
 
 const app = new Hono<HonoEnv>();
 
+// Reuse pool per connection string to avoid creating pool per-request
+const poolCache = new Map<string, InstanceType<typeof pg.Pool>>();
 function getPool(env: HonoEnv['Bindings']) {
-  return new pg.Pool({ connectionString: env.HYPERDRIVE?.connectionString || env.NEON_DATABASE_URL });
+  const connStr = (env.HYPERDRIVE?.connectionString || env.NEON_DATABASE_URL) as string;
+  let pool = poolCache.get(connStr);
+  if (!pool) {
+    pool = new pg.Pool({ connectionString: connStr, max: 3 });
+    poolCache.set(connStr, pool);
+  }
+  return pool;
 }
 
 // GET /crawl/jobs — list crawl jobs
@@ -66,7 +74,6 @@ app.post('/jobs', async (c) => {
     }>();
 
     if (!body.pageId) {
-      pool.end();
       return c.json({ success: false, error: 'pageId required' }, 400);
     }
 
@@ -77,7 +84,6 @@ app.post('/jobs', async (c) => {
     );
 
     if (!pageResult.rows.length) {
-      pool.end();
       return c.json({ success: false, error: 'Page not found' }, 404);
     }
 
@@ -87,7 +93,6 @@ app.post('/jobs', async (c) => {
     const activeJobs = await crawlManager.getActiveJobs(d1, user.orgId);
     const existingJob = activeJobs.find(j => j.pageId === body.pageId);
     if (existingJob) {
-      pool.end();
       return c.json({
         success: false,
         error: `Active crawl job already exists for this page (${existingJob.id})`,
@@ -103,10 +108,8 @@ app.post('/jobs', async (c) => {
       proxyEndpoint: body.proxyEndpoint,
     });
 
-    pool.end();
     return c.json({ success: true, data: { jobId } }, 201);
   } catch (error) {
-    pool.end();
     console.error('Error creating crawl job:', error);
     return c.json({ success: false, error: 'Failed to create crawl job' }, 500);
   }
@@ -152,13 +155,11 @@ app.post('/jobs/batch', async (c) => {
       jobIds.push(jobId);
     }
 
-    pool.end();
     return c.json({
       success: true,
       data: { created: jobIds.length, jobIds, skipped, skippedCount: skipped.length },
     });
   } catch (error) {
-    pool.end();
     console.error('Error creating batch crawl jobs:', error);
     return c.json({ success: false, error: 'Failed to create batch jobs' }, 500);
   }
@@ -244,7 +245,6 @@ app.get('/summary', async (c) => {
     const completed = allJobs.filter((j: { status: string }) => j.status === 'completed').length;
     const totalReels = allJobs.reduce((sum: number, j: { reelsFound: number }) => sum + j.reelsFound, 0);
 
-    pool.end();
     return c.json({
       success: true,
       data: {
@@ -255,7 +255,6 @@ app.get('/summary', async (c) => {
       },
     });
   } catch (error) {
-    pool.end();
     console.error('Error getting crawl summary:', error);
     return c.json({ success: false, error: 'Failed to get summary' }, 500);
   }

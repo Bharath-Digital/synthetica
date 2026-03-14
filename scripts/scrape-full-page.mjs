@@ -33,11 +33,11 @@ const pageUrl = getArg('--page-url') || 'https://www.facebook.com/KnowTheCause';
 const pageName = getArg('--page-name') || 'Unknown Page';
 const orgId = getArg('--org-id') || '05d9d7b1-b4d4-4b5a-a084-a0480568b7a6';
 const pageId = getArg('--page-id') || '';
-const maxPosts = parseInt(getArg('--max-posts') || '200');
-const postsPerInstance = parseInt(getArg('--posts-per-instance') || '6');
+const maxPosts = Math.max(1, parseInt(getArg('--max-posts') || '200') || 200);
+const postsPerInstance = Math.max(1, parseInt(getArg('--posts-per-instance') || '6') || 6);
 const outputFile = getArg('--output') || `/tmp/synth-scrape-${Date.now()}.json`;
 
-const maxInstances = Math.ceil(maxPosts / postsPerInstance) + 2; // extra buffer
+const maxInstances = Math.min(200, Math.ceil(maxPosts / postsPerInstance) + 2); // capped at 200
 
 // Generate the OpenClaw agent task
 const task = `

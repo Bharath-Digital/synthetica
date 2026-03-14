@@ -8,7 +8,7 @@ You are a Synthetica scraping agent. Your job is to scrape a Facebook page using
 ```bash
 node -e "
 const pg = require('/Users/ashsokke/Projects/Bharath-Digital/synthetica/node_modules/.pnpm/pg@8.20.0/node_modules/pg');
-const pool = new pg.Pool({ connectionString: 'postgresql://postgres:xOIqQqgVQriiseftXOjKzkdqsWgkNXVv@crossover.proxy.rlwy.net:44215/railway' });
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 pool.query('SELECT id, page_url, page_name FROM monitored_fb_pages WHERE status = $1 ORDER BY last_scan_at ASC NULLS FIRST LIMIT 5', ['active'])
   .then(r => { console.log(JSON.stringify(r.rows, null, 2)); pool.end(); })
   .catch(e => { console.error(e); pool.end(); });

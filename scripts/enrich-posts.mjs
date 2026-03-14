@@ -12,11 +12,12 @@
 
 import pg from '../node_modules/.pnpm/pg@8.20.0/node_modules/pg/lib/index.js';
 
-const DB_URL = process.env.DATABASE_URL || 'postgresql://postgres:xOIqQqgVQriiseftXOjKzkdqsWgkNXVv@crossover.proxy.rlwy.net:44215/railway';
+const DB_URL = process.env.DATABASE_URL || (() => { console.error('Error: DATABASE_URL env var required'); process.exit(1); })();
 const pool = new pg.Pool({ connectionString: DB_URL });
 
 const args = process.argv.slice(2);
 
+try {
 if (args.includes('--update')) {
   // Update mode: called by the enrichment agent after scraping
   const getId = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i+1] : null; };
@@ -79,4 +80,10 @@ if (args.includes('--update')) {
     console.log(`\nTo enrich: run OpenClaw agent task with Camoufox scraping for each URL above.`);
   }
   await pool.end();
+}
+} catch (err) {
+  console.error('Fatal error:', err.message);
+  process.exitCode = 1;
+} finally {
+  await pool.end().catch(() => {});
 }

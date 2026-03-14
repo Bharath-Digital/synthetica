@@ -12,7 +12,7 @@
  * Exit codes: 0=success, 1=download failed, 2=thumbnail failed
  */
 
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, statSync, createReadStream } from 'fs';
 import { join, basename } from 'path';
 import { createInterface } from 'readline';
@@ -59,8 +59,7 @@ async function downloadMedia(url) {
 
   // Download video with yt-dlp
   try {
-    execSync(
-      `yt-dlp -f "best[ext=mp4]/best" --no-playlist -o "${videoFile}" "${url}"`,
+    execFileSync('yt-dlp', ['-f', 'best[ext=mp4]/best', '--no-playlist', '-o', videoFile, url],
       { stdio: ['pipe', 'pipe', 'pipe'], timeout: 120000 }
     );
   } catch (err) {
@@ -76,8 +75,7 @@ async function downloadMedia(url) {
   // Get video metadata
   let width = 0, height = 0, duration = 0;
   try {
-    const probe = execSync(
-      `ffprobe -v quiet -print_format json -show_streams -show_format "${videoFile}"`,
+    const probe = execFileSync('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-show_format', videoFile],
       { encoding: 'utf-8', timeout: 30000 }
     );
     const data = JSON.parse(probe);
@@ -94,8 +92,7 @@ async function downloadMedia(url) {
   // Extract thumbnail at 2 seconds
   try {
     const seekTime = Math.min(2, duration > 0 ? duration / 2 : 2);
-    execSync(
-      `ffmpeg -y -ss ${seekTime} -i "${videoFile}" -vframes 1 -q:v 2 "${thumbFile}"`,
+    execFileSync('ffmpeg', ['-y', '-ss', String(seekTime), '-i', videoFile, '-vframes', '1', '-q:v', '2', thumbFile],
       { stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000 }
     );
   } catch (err) {

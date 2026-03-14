@@ -531,6 +531,11 @@ export default function OrganicViralPage() {
   useEffect(() => {
     void loadAllData();
     getAccessToken().then(t => { if (t) setAuthToken(t); }).catch(() => {});
+    // Refresh auth token every 45 min (Supabase JWT = 1h)
+    const tokenRefresh = setInterval(() => {
+      getAccessToken().then(t => { if (t) setAuthToken(t); }).catch(() => {});
+    }, 45 * 60 * 1000);
+    return () => clearInterval(tokenRefresh);
   }, [loadAllData]);
 
   const pageNameById = new Map(

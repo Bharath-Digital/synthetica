@@ -45,7 +45,11 @@ const resultsFile = `/tmp/synth-crawl-${pageId || 'default'}-results.json`;
 
 function loadState() {
   if (existsSync(stateFile)) {
-    return JSON.parse(readFileSync(stateFile, 'utf-8'));
+    try {
+      return JSON.parse(readFileSync(stateFile, 'utf-8'));
+    } catch (err) {
+      process.stderr.write(`[reel-chain-crawler] WARNING: Corrupt state file ${stateFile}, resetting: ${err.message}\n`);
+    }
   }
   return {
     pageUrl,
@@ -243,7 +247,11 @@ if (action === 'generate-task') {
 } else if (action === 'update-state') {
   const state = loadState();
   const resultsPath = getArg('--results-file') || resultsFile;
-  if (existsSync(resultsPath)) {
+  if (!existsSync(resultsPath)) {
+    process.stderr.write(`[reel-chain-crawler] ERROR: Results file not found: ${resultsPath}\n`);
+    process.exit(1);
+  }
+  {
     const results = JSON.parse(readFileSync(resultsPath, 'utf-8'));
     const { newCount, totalUnique } = recordBatch(state, results);
     process.stderr.write(`[reel-chain-crawler] State updated: +${newCount} new, ${totalUnique} total\n`);

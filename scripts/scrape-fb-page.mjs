@@ -31,7 +31,7 @@ const { values: args } = parseArgs({
   },
 });
 
-const DB_URL = process.env.DATABASE_URL || 'postgresql://postgres:xOIqQqgVQriiseftXOjKzkdqsWgkNXVv@crossover.proxy.rlwy.net:44215/railway';
+const DB_URL = process.env.DATABASE_URL || (() => { console.error('Error: DATABASE_URL env var required'); process.exit(1); })();
 
 // Normalize page URL
 function normalizePageUrl(input) {
