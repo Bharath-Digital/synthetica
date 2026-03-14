@@ -541,6 +541,14 @@ export interface FBOrganicPost {
   videoDurationSec: number | null;
   thumbnailUrl: string | null;
   r2ThumbnailKey: string | null;
+  mediaType: 'video' | 'image' | 'link' | 'carousel' | null;
+  mediaUrl: string | null;
+  r2VideoKey: string | null;
+  r2OriginalKey: string | null;
+  mediaWidth: number | null;
+  mediaHeight: number | null;
+  enrichmentStatus: 'pending' | 'enriched' | 'failed' | 'unavailable';
+  enrichedAt: string | null;
   postedAt: string | null;
   scrapedAt: string;
   scanId: string | null;
@@ -564,6 +572,28 @@ export interface OrganicViralScan {
   createdAt: string;
 }
 
+/** Scan queue job for Camoufox local scraper */
+export interface ScanQueueJob {
+  id: string;
+  orgId: string;
+  pageId: string;
+  scanType: 'full' | 'incremental';
+  status: 'pending' | 'scanning' | 'downloading_media' | 'complete' | 'failed';
+  priority: number;
+  postsFound: number;
+  mediaDownloaded: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+/** Enrichment status for posts */
+export type EnrichmentStatus = 'pending' | 'enriched' | 'failed' | 'unavailable';
+
+/** Media type for posts */
+export type PostMediaType = 'video' | 'image' | 'link' | 'carousel';
+
 /** Input for adding a monitored page */
 export interface AddMonitoredPageInput {
   pageUrl: string;
@@ -586,6 +616,7 @@ export interface ListPostsOptions {
   postType?: FBPostType;
   pageId?: string;
   minViralScore?: number;
+  enrichmentStatus?: EnrichmentStatus;
   dateFrom?: string;
   dateTo?: string;
 }
