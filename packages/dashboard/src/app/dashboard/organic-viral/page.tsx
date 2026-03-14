@@ -17,8 +17,9 @@ import {
   type OrganicViralPost,
 } from '../../../lib/api';
 import { getAccessToken } from '../../../lib/supabase';
+import CrawlStatus from '../../../components/organic-viral/CrawlStatus';
 
-type TabKey = 'pages' | 'posts' | 'week';
+type TabKey = 'pages' | 'posts' | 'week' | 'crawl';
 
 type RecordLike = Record<string, unknown>;
 
@@ -55,6 +56,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'pages', label: 'Monitored Pages' },
   { key: 'posts', label: 'All Posts' },
   { key: 'week', label: 'This Week' },
+  { key: 'crawl', label: '🔗 Crawl Status' },
 ];
 
 const POST_COLUMNS = ['Post', 'Type', 'Likes', 'Comments', 'Shares', 'Viral Score', 'Posted'];
@@ -377,6 +379,7 @@ export default function OrganicViralPage() {
   const [isTriggeringScan, setIsTriggeringScan] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
+  const [authToken, setAuthToken] = useState<string>('');
   const [ingestMode, setIngestMode] = useState<'urls' | 'screenshots'>('urls');
   const [isIngesting, setIsIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
@@ -527,6 +530,7 @@ export default function OrganicViralPage() {
 
   useEffect(() => {
     void loadAllData();
+    getAccessToken().then(t => { if (t) setAuthToken(t); }).catch(() => {});
   }, [loadAllData]);
 
   const pageNameById = new Map(
@@ -1066,6 +1070,17 @@ export default function OrganicViralPage() {
               ))}
             </div>
           )
+        ) : null}
+
+        {activeTab === 'crawl' ? (
+          <CrawlStatus
+            apiUrl={API_URL}
+            authToken={authToken}
+            onRefresh={() => {
+              void loadPages();
+              void loadPosts();
+            }}
+          />
         ) : null}
       </section>
 
