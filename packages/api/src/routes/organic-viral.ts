@@ -55,6 +55,14 @@ interface PostEnrichmentBody {
   mediaHeight?: number | null;
 }
 
+interface BatchAnalyzeBody {
+  postIds: Array<number | string>;
+}
+
+interface CronAnalyzeBody {
+  limit?: number;
+}
+
 interface OrganicViralPostsQuery {
   page: number;
   limit: number;
@@ -65,6 +73,42 @@ interface OrganicViralPostsQuery {
   minViralScore?: number;
   dateFrom?: string;
   dateTo?: string;
+}
+
+const ORGANIC_VIRAL_ANALYSIS_TYPES = [
+  'dna',
+  'velocity',
+  'contagion',
+  'sound',
+  'decay',
+  'sentiment',
+  'hook',
+  'geo',
+  'hashtag',
+  'timing',
+] as const;
+
+type OrganicViralAnalysisName = typeof ORGANIC_VIRAL_ANALYSIS_TYPES[number];
+
+interface OrganicViralAnalysisResult {
+  analysis: OrganicViralAnalysisName;
+  score: number;
+  summary: string;
+  data: Record<string, unknown>;
+  analyzedAt: string;
+}
+
+interface OrganicViralAnalysisFailure {
+  analysis: OrganicViralAnalysisName;
+  error: string;
+}
+
+interface OrganicViralPostAnalysisResponse {
+  postId: number;
+  completed: number;
+  failed: number;
+  analyses: Partial<Record<OrganicViralAnalysisName, OrganicViralAnalysisResult>>;
+  errors: OrganicViralAnalysisFailure[];
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -118,6 +162,15 @@ function toNumber(value: unknown): number {
   return Number(value ?? 0);
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function round(value: number, precision: number = 2): number {
+  const factor = 10 ** precision;
+  return Math.round(value * factor) / factor;
+}
+
 function isNullableUrl(value: unknown): value is string | null {
   return value === null || (typeof value === 'string' && isValidUrl(value));
 }
@@ -132,6 +185,492 @@ function isNullablePositiveNumber(value: unknown): value is number | null {
 
 function getNeonUrl(env: HonoEnv['Bindings']): string {
   return env.NEON_DATABASE_URL || env.NEON_URL || '';
+}
+
+function parsePostId(value: string | number): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return null;
+  }
+
+  return parsed;
+}
+
+function parsePostIds(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length === 0) {
+    return null;
+  }
+
+  const parsed = value
+    .map((item) => (typeof item === 'string' || typeof item === 'number' ? parsePostId(item) : null))
+    .filter((item): item is number => item !== null);
+
+  if (parsed.length !== value.length) {
+    return null;
+  }
+
+  return Array.from(new Set(parsed));
+}
+
+function tokenizeCaption(caption: string | null): string[] {
+  if (!caption) {
+    return [];
+  }
+
+  return caption
+    .toLowerCase()
+    .split(/[^a-z0-9#@]+/g)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 3);
+}
+
+function extractHashtags(caption: string | null): string[] {
+  if (!caption) {
+    return [];
+  }
+
+  const matches = caption.match(/#[a-z0-9_]+/gi) ?? [];
+  return Array.from(new Set(matches.map((tag) => tag.toLowerCase())));
+}
+
+function extractLeadingHook(caption: string | null): string {
+  if (!caption) {
+    return '';
+  }
+
+  const [hookCandidate] = caption
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  return (hookCandidate ?? caption).slice(0, 140);
+}
+
+function getPostTimestamp(post: FBOrganicPost): Date {
+  return new Date(post.postedAt ?? post.scrapedAt ?? post.createdAt);
+}
+
+function getPostAgeHours(post: FBOrganicPost): number {
+  const timestamp = getPostTimestamp(post).getTime();
+  if (Number.isNaN(timestamp)) {
+    return 0;
+  }
+
+  return Math.max(0, (Date.now() - timestamp) / (1000 * 60 * 60));
+}
+
+function getEngagementRate(post: FBOrganicPost): number {
+  const denominator = Math.max(1, post.likesCount + post.commentsCount + post.sharesCount);
+  return post.rawEngagement > 0
+    ? post.rawEngagement / denominator
+    : (post.likesCount + post.commentsCount * 2 + post.sharesCount * 3) / denominator;
+}
+
+function getSentimentStats(caption: string | null): { score: number; positiveHits: number; negativeHits: number } {
+  const positiveWords = new Set([
+    'amazing', 'best', 'bold', 'easy', 'epic', 'free', 'fresh', 'good', 'great', 'happy',
+    'launch', 'love', 'new', 'perfect', 'powerful', 'save', 'smart', 'strong', 'win',
+  ]);
+  const negativeWords = new Set([
+    'bad', 'boring', 'broken', 'cheap', 'delay', 'difficult', 'fail', 'late', 'problem',
+    'risk', 'slow', 'stuck', 'tired', 'ugly', 'weak', 'worse', 'worst',
+  ]);
+
+  let positiveHits = 0;
+  let negativeHits = 0;
+  for (const token of tokenizeCaption(caption)) {
+    if (positiveWords.has(token)) {
+      positiveHits += 1;
+    }
+    if (negativeWords.has(token)) {
+      negativeHits += 1;
+    }
+  }
+
+  const total = Math.max(1, positiveHits + negativeHits);
+  return {
+    score: round((positiveHits - negativeHits) / total, 2),
+    positiveHits,
+    negativeHits,
+  };
+}
+
+function detectGeoMentions(caption: string | null): string[] {
+  if (!caption) {
+    return [];
+  }
+
+  const geoTerms = [
+    'india', 'mumbai', 'delhi', 'bengaluru', 'bangalore', 'hyderabad', 'chennai', 'pune',
+    'kolkata', 'ahmedabad', 'kerala', 'tamil nadu', 'maharashtra', 'karnataka', 'goa',
+    'dubai', 'london', 'new york', 'usa', 'uk',
+  ];
+  const normalizedCaption = caption.toLowerCase();
+
+  return geoTerms.filter((term) => normalizedCaption.includes(term));
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function ensureOrganicViralAnalysisTable(sql: NeonQueryFunction<false, false>): Promise<void> {
+  await sql`
+    CREATE TABLE IF NOT EXISTS organic_viral_post_analyses (
+      post_id BIGINT NOT NULL REFERENCES fb_organic_posts(id) ON DELETE CASCADE,
+      org_id TEXT NOT NULL,
+      analysis_type TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'completed',
+      result JSONB,
+      error TEXT,
+      analyzed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (post_id, analysis_type)
+    )
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_organic_viral_post_analyses_org_post
+    ON organic_viral_post_analyses(org_id, post_id)
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_organic_viral_post_analyses_org_status
+    ON organic_viral_post_analyses(org_id, status, analyzed_at DESC)
+  `;
+}
+
+async function getOrganicViralPostById(
+  sql: NeonQueryFunction<false, false>,
+  postId: number
+): Promise<FBOrganicPost | null> {
+  const rows = await sql`
+    SELECT * FROM fb_organic_posts WHERE id = ${postId} LIMIT 1
+  `;
+  const row = rows[0];
+  return row ? mapFBOrganicPostRow(row as Record<string, unknown>) : null;
+}
+
+async function upsertOrganicViralPostAnalysis(
+  sql: NeonQueryFunction<false, false>,
+  input: {
+    postId: number;
+    orgId: string;
+    analysis: OrganicViralAnalysisName;
+    status: 'completed' | 'failed';
+    result?: OrganicViralAnalysisResult;
+    error?: string;
+  }
+): Promise<void> {
+  await sql`
+    INSERT INTO organic_viral_post_analyses (
+      post_id, org_id, analysis_type, status, result, error, analyzed_at, updated_at
+    )
+    VALUES (
+      ${input.postId},
+      ${input.orgId},
+      ${input.analysis},
+      ${input.status},
+      ${input.result ? JSON.stringify(input.result) : null}::jsonb,
+      ${input.error ?? null},
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT (post_id, analysis_type) DO UPDATE SET
+      status = EXCLUDED.status,
+      result = EXCLUDED.result,
+      error = EXCLUDED.error,
+      analyzed_at = EXCLUDED.analyzed_at,
+      updated_at = EXCLUDED.updated_at
+  `;
+}
+
+function buildOrganicViralAnalysis(
+  post: FBOrganicPost,
+  analysis: OrganicViralAnalysisName
+): OrganicViralAnalysisResult {
+  const caption = post.caption ?? '';
+  const hashtags = extractHashtags(caption);
+  const tokens = tokenizeCaption(caption);
+  const ageHours = getPostAgeHours(post);
+  const hook = extractLeadingHook(caption);
+  const sentiment = getSentimentStats(caption);
+  const geoMentions = detectGeoMentions(caption);
+  const baseEngagement = Math.max(1, post.likesCount + post.commentsCount + post.sharesCount);
+  const shareRatio = post.sharesCount / baseEngagement;
+  const commentRatio = post.commentsCount / baseEngagement;
+  const hookSignal =
+    (hook.endsWith('?') ? 18 : 0) +
+    (/\d/.test(hook) ? 14 : 0) +
+    (/^(how|why|what|stop|watch|meet|this|these)\b/i.test(hook) ? 18 : 0) +
+    (hook.length >= 30 && hook.length <= 90 ? 20 : 8);
+  const timingDate = getPostTimestamp(post);
+  const hour = timingDate.getUTCHours();
+  const weekday = timingDate.toLocaleString('en-US', { weekday: 'long', timeZone: 'UTC' });
+  const analyzedAt = new Date().toISOString();
+
+  switch (analysis) {
+    case 'dna': {
+      const uniqueTokens = Array.from(new Set(tokens.filter((token) => !token.startsWith('#')))).slice(0, 6);
+      const score = clamp(
+        35 +
+          post.viralScore * 400 +
+          uniqueTokens.length * 5 +
+          hashtags.length * 3 +
+          (post.postType === 'reel' || post.postType === 'video' ? 8 : 0),
+        0,
+        100
+      );
+      return {
+        analysis,
+        score: round(score),
+        summary: `Format ${post.postType} with ${hashtags.length} hashtags and ${uniqueTokens.length} recurring caption signals.`,
+        analyzedAt,
+        data: {
+          format: post.postType,
+          mediaType: post.mediaType,
+          topCaptionSignals: uniqueTokens,
+          hashtagCount: hashtags.length,
+          engagementMix: {
+            likes: post.likesCount,
+            comments: post.commentsCount,
+            shares: post.sharesCount,
+          },
+        },
+      };
+    }
+    case 'velocity': {
+      const engagementsPerHour = round(baseEngagement / Math.max(1, ageHours), 2);
+      const score = clamp((engagementsPerHour / 5) + post.viralScore * 500, 0, 100);
+      return {
+        analysis,
+        score: round(score),
+        summary: `${engagementsPerHour} engagement actions per hour over ${round(ageHours, 1)} hours.`,
+        analyzedAt,
+        data: {
+          postAgeHours: round(ageHours, 2),
+          engagementsPerHour,
+          viralScore: post.viralScore,
+        },
+      };
+    }
+    case 'contagion': {
+      const shareDrivenScore = clamp(shareRatio * 280 + commentRatio * 140 + post.viralScore * 300, 0, 100);
+      return {
+        analysis,
+        score: round(shareDrivenScore),
+        summary: `Shares contribute ${round(shareRatio * 100, 1)}% of visible engagement.`,
+        analyzedAt,
+        data: {
+          shareRatio: round(shareRatio, 4),
+          commentRatio: round(commentRatio, 4),
+          reshareLikelihood: shareDrivenScore >= 65 ? 'high' : shareDrivenScore >= 40 ? 'medium' : 'low',
+        },
+      };
+    }
+    case 'sound': {
+      const soundKeywords = ['sound', 'audio', 'volume', 'listen', 'song', 'music', 'voice', 'beat'];
+      const soundMentions = tokens.filter((token) => soundKeywords.includes(token)).length;
+      const score = clamp(
+        (post.mediaType === 'video' || post.postType === 'reel' || post.postType === 'video' ? 42 : 10) +
+          soundMentions * 14 +
+          (caption.includes('on') && caption.toLowerCase().includes('sound') ? 12 : 0),
+        0,
+        100
+      );
+      return {
+        analysis,
+        score: round(score),
+        summary: soundMentions > 0 ? 'Caption explicitly signals audio-led consumption.' : 'Sound dependence inferred from video format only.',
+        analyzedAt,
+        data: {
+          mediaLed: post.mediaType === 'video' || post.postType === 'reel' || post.postType === 'video',
+          soundMentions,
+        },
+      };
+    }
+    case 'decay': {
+      const halfLifeHours = round(Math.max(6, 72 - post.viralScore * 600 - shareRatio * 60), 1);
+      const score = clamp(100 - halfLifeHours, 0, 100);
+      return {
+        analysis,
+        score: round(score),
+        summary: `Estimated momentum half-life is ${halfLifeHours} hours.`,
+        analyzedAt,
+        data: {
+          postAgeHours: round(ageHours, 2),
+          estimatedHalfLifeHours: halfLifeHours,
+          stability: halfLifeHours >= 36 ? 'long_tail' : halfLifeHours >= 18 ? 'moderate' : 'short_spike',
+        },
+      };
+    }
+    case 'sentiment': {
+      const score = clamp((sentiment.score + 1) * 50, 0, 100);
+      return {
+        analysis,
+        score: round(score),
+        summary: `Caption sentiment skews ${sentiment.score >= 0.2 ? 'positive' : sentiment.score <= -0.2 ? 'negative' : 'neutral'}.`,
+        analyzedAt,
+        data: {
+          sentimentScore: sentiment.score,
+          positiveHits: sentiment.positiveHits,
+          negativeHits: sentiment.negativeHits,
+        },
+      };
+    }
+    case 'hook': {
+      const score = clamp(hookSignal + post.viralScore * 250, 0, 100);
+      return {
+        analysis,
+        score: round(score),
+        summary: hook ? `Opening hook: "${hook}"` : 'No caption hook available; score based on format and engagement only.',
+        analyzedAt,
+        data: {
+          hook,
+          startsWithQuestion: hook.endsWith('?'),
+          containsNumber: /\d/.test(hook),
+          hookLength: hook.length,
+        },
+      };
+    }
+    case 'geo': {
+      const score = clamp((geoMentions.length > 0 ? 65 : 25) + geoMentions.length * 6, 0, 100);
+      return {
+        analysis,
+        score: round(score),
+        summary: geoMentions.length > 0 ? `Geo cues detected: ${geoMentions.join(', ')}.` : 'No clear geography cues found in caption.',
+        analyzedAt,
+        data: {
+          geoMentions,
+          targetingMode: geoMentions.length > 0 ? 'localized' : 'broad',
+        },
+      };
+    }
+    case 'hashtag': {
+      const brandedHashtags = hashtags.filter((tag) => tag.length > 8);
+      const score = clamp(hashtags.length * 12 + brandedHashtags.length * 8 + post.viralScore * 150, 0, 100);
+      return {
+        analysis,
+        score: round(score),
+        summary: hashtags.length > 0 ? `${hashtags.length} hashtags detected.` : 'No hashtags detected.',
+        analyzedAt,
+        data: {
+          hashtags,
+          brandedHashtags,
+          density: round(hashtags.length / Math.max(1, tokens.length), 3),
+        },
+      };
+    }
+    case 'timing': {
+      const timingScore = clamp(
+        (hour >= 5 && hour <= 9 ? 24 : 0) +
+          (hour >= 11 && hour <= 14 ? 20 : 0) +
+          (hour >= 17 && hour <= 22 ? 30 : 0) +
+          (weekday === 'Saturday' || weekday === 'Sunday' ? 12 : 0) +
+          post.viralScore * 180,
+        0,
+        100
+      );
+      return {
+        analysis,
+        score: round(timingScore),
+        summary: `Posted on ${weekday} at ${String(hour).padStart(2, '0')}:00 UTC.`,
+        analyzedAt,
+        data: {
+          postedWeekdayUtc: weekday,
+          postedHourUtc: hour,
+          slot: hour < 12 ? 'morning' : hour < 17 ? 'midday' : hour < 22 ? 'evening' : 'late',
+        },
+      };
+    }
+  }
+}
+
+async function analyzeOrganicViralPost(
+  sql: NeonQueryFunction<false, false>,
+  post: FBOrganicPost
+): Promise<OrganicViralPostAnalysisResponse> {
+  await ensureOrganicViralAnalysisTable(sql);
+
+  const settled = await Promise.allSettled(
+    ORGANIC_VIRAL_ANALYSIS_TYPES.map(async (analysis) => {
+      const result = buildOrganicViralAnalysis(post, analysis);
+      await upsertOrganicViralPostAnalysis(sql, {
+        postId: post.id,
+        orgId: post.orgId,
+        analysis,
+        status: 'completed',
+        result,
+      });
+      return result;
+    })
+  );
+
+  const analyses: Partial<Record<OrganicViralAnalysisName, OrganicViralAnalysisResult>> = {};
+  const errors: OrganicViralAnalysisFailure[] = [];
+
+  settled.forEach((result, index) => {
+    const analysis = ORGANIC_VIRAL_ANALYSIS_TYPES[index]!;
+    if (result.status === 'fulfilled') {
+      analyses[analysis] = result.value;
+      return;
+    }
+
+    const error = formatError(result.reason);
+    errors.push({ analysis, error });
+  });
+
+  if (errors.length > 0) {
+    await Promise.all(
+      errors.map((failure) =>
+        upsertOrganicViralPostAnalysis(sql, {
+          postId: post.id,
+          orgId: post.orgId,
+          analysis: failure.analysis,
+          status: 'failed',
+          error: failure.error,
+        })
+      )
+    );
+  }
+
+  return {
+    postId: post.id,
+    completed: settled.filter((result) => result.status === 'fulfilled').length,
+    failed: errors.length,
+    analyses,
+    errors,
+  };
+}
+
+async function getUnanalyzedOrganicViralPosts(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string,
+  limit: number
+): Promise<FBOrganicPost[]> {
+  await ensureOrganicViralAnalysisTable(sql);
+
+  const expectedAnalysisCount = ORGANIC_VIRAL_ANALYSIS_TYPES.length;
+  const rows = await sql(
+    `SELECT p.*
+     FROM fb_organic_posts p
+     LEFT JOIN organic_viral_post_analyses a
+       ON a.post_id = p.id
+      AND a.status = 'completed'
+     WHERE p.org_id = $1
+     GROUP BY p.id
+     HAVING COUNT(DISTINCT a.analysis_type) < $2
+     ORDER BY COALESCE(p.posted_at, p.created_at) DESC NULLS LAST, p.id DESC
+     LIMIT $3`,
+    [orgId, expectedAnalysisCount, limit]
+  );
+
+  return rows.map((row) => mapFBOrganicPostRow(row as Record<string, unknown>));
 }
 
 /**
@@ -906,6 +1445,216 @@ app.post('/posts/:id/enrich', async (c) => {
     return c.json<ApiResponse<never>>({
       success: false,
       error: 'Failed to update post enrichment',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/analyze-all - Run all analyses for a single post
+app.post('/posts/:id/analyze-all', async (c) => {
+  const user = c.get('user');
+  const rawPostId = c.req.param('id');
+  const postId = parsePostId(rawPostId);
+
+  if (postId === null) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID must be a positive integer',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getOrganicViralPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const analysis = await analyzeOrganicViralPost(sql, post);
+
+    return c.json<ApiResponse<OrganicViralPostAnalysisResponse>>({
+      success: true,
+      data: analysis,
+    });
+  } catch (error) {
+    console.error('Error analyzing organic viral post:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to analyze post',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/batch-analyze - Run analyses for multiple posts
+app.post('/batch-analyze', async (c) => {
+  const user = c.get('user');
+
+  let body: BatchAnalyzeBody;
+  try {
+    body = await c.req.json<BatchAnalyzeBody>();
+  } catch {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Invalid JSON body',
+    }, 400);
+  }
+
+  const postIds = parsePostIds(body.postIds);
+  if (!postIds) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'postIds must be a non-empty array of positive integers',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const settled = await Promise.allSettled(
+      postIds.map(async (postId) => {
+        const post = await getOrganicViralPostById(sql, postId);
+
+        if (!post) {
+          throw new Error(`Post ${postId} not found`);
+        }
+
+        if (post.orgId !== user.orgId) {
+          throw new Error(`Post ${postId} is not accessible for this org`);
+        }
+
+        return analyzeOrganicViralPost(sql, post);
+      })
+    );
+
+    return c.json<ApiResponse<{
+      requested: number;
+      completed: number;
+      failed: number;
+      results: Array<
+        | { postId: number; status: 'fulfilled'; data: OrganicViralPostAnalysisResponse }
+        | { postId: number; status: 'rejected'; error: string }
+      >;
+    }>>({
+      success: true,
+      data: {
+        requested: postIds.length,
+        completed: settled.filter((result) => result.status === 'fulfilled').length,
+        failed: settled.filter((result) => result.status === 'rejected').length,
+        results: settled.map((result, index) => {
+          const postId = postIds[index]!;
+          if (result.status === 'fulfilled') {
+            return {
+              postId,
+              status: 'fulfilled' as const,
+              data: result.value,
+            };
+          }
+
+          return {
+            postId,
+            status: 'rejected' as const,
+            error: formatError(result.reason),
+          };
+        }),
+      },
+    });
+  } catch (error) {
+    console.error('Error batch analyzing organic viral posts:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to batch analyze posts',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/cron/analyze-new - Analyze new posts for cron jobs
+app.post('/cron/analyze-new', async (c) => {
+  const user = c.get('user');
+
+  let body: CronAnalyzeBody = {};
+  if (c.req.header('content-type')?.includes('application/json')) {
+    try {
+      body = await c.req.json<CronAnalyzeBody>();
+    } catch {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Invalid JSON body',
+      }, 400);
+    }
+  }
+
+  const queryLimit = parsePositiveInteger(c.req.query('limit'), 20);
+  if (queryLimit === null) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'limit must be a positive integer',
+    }, 400);
+  }
+
+  const requestedLimit = body.limit ?? queryLimit;
+  if (!Number.isFinite(requestedLimit) || requestedLimit < 1) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'limit must be a positive integer',
+    }, 400);
+  }
+
+  const limit = Math.min(20, requestedLimit);
+
+  try {
+    const sql = createSql(c.env);
+    const posts = await getUnanalyzedOrganicViralPosts(sql, user.orgId, limit);
+
+    const settled = await Promise.allSettled(
+      posts.map((post) => analyzeOrganicViralPost(sql, post))
+    );
+
+    return c.json<ApiResponse<{
+      scanned: number;
+      completed: number;
+      failed: number;
+      results: Array<
+        | { postId: number; status: 'fulfilled'; data: OrganicViralPostAnalysisResponse }
+        | { postId: number; status: 'rejected'; error: string }
+      >;
+    }>>({
+      success: true,
+      data: {
+        scanned: posts.length,
+        completed: settled.filter((result) => result.status === 'fulfilled').length,
+        failed: settled.filter((result) => result.status === 'rejected').length,
+        results: settled.map((result, index) => {
+          const postId = posts[index]!.id;
+          if (result.status === 'fulfilled') {
+            return {
+              postId,
+              status: 'fulfilled' as const,
+              data: result.value,
+            };
+          }
+
+          return {
+            postId,
+            status: 'rejected' as const,
+            error: formatError(result.reason),
+          };
+        }),
+      },
+    });
+  } catch (error) {
+    console.error('Error running organic viral cron analysis:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to analyze new posts',
     }, 500);
   }
 });
