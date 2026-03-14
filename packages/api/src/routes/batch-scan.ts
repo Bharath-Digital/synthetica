@@ -62,13 +62,37 @@ app.post('/enrich', async (c) => {
   const pool = getPool(c.env);
 
   try {
-    const result = await pool.query(
-      `SELECT COUNT(*)::int as count FROM fb_organic_posts
-       WHERE org_id = $1 AND (enrichment_status = 'pending' OR enrichment_status = 'stub' OR enrichment_status IS NULL)`,
+    const enrichedResult = await pool.query(
+      `UPDATE fb_organic_posts
+       SET enrichment_status = 'enriched', enriched_at = NOW(), updated_at = NOW()
+       WHERE org_id = $1
+         AND enrichment_status = 'pending'
+         AND media_url IS NOT NULL
+         AND BTRIM(media_url) <> ''
+       RETURNING id`,
       [orgId]
     );
-    const count = result.rows[0]?.count || 0;
-    return c.json({ success: true, data: { postsQueued: count } });
+    const queuedResult = await pool.query(
+      `UPDATE fb_organic_posts
+       SET enrichment_status = 'pending', updated_at = NOW()
+       WHERE org_id = $1
+         AND post_type IN ('video', 'reel')
+         AND (enrichment_status = 'stub' OR enrichment_status IS NULL)
+       RETURNING id`,
+      [orgId]
+    );
+
+    const postsEnriched = enrichedResult.rowCount || 0;
+    const postsQueued = queuedResult.rowCount || 0;
+
+    return c.json({
+      success: true,
+      data: {
+        postsEnriched,
+        postsQueued,
+        postsUpdated: postsEnriched + postsQueued,
+      },
+    });
   } catch (error) {
     console.error('Batch enrich error:', error);
     return c.json({ success: false, error: 'Failed to queue enrichment' }, 500);

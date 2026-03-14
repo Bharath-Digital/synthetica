@@ -1,6 +1,7 @@
 /**
  * Media Upload Routes — receive media files and store in R2
  */
+import { neon } from '@neondatabase/serverless';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../types';
 
@@ -34,6 +35,60 @@ app.post('/:postId', async (c) => {
         httpMetadata: { contentType: thumbFile.type || 'image/jpeg' },
       });
       results.r2OriginalKey = key;
+    }
+
+    if (results.r2VideoKey || results.r2OriginalKey) {
+      const dbUrl = c.env.HYPERDRIVE?.connectionString || c.env.NEON_DATABASE_URL;
+      if (!dbUrl) {
+        throw new Error('Missing Neon database URL');
+      }
+
+      const sql = neon(dbUrl);
+
+      if (results.r2VideoKey) {
+        const mediaType = 'video';
+        const updatedRows = results.r2OriginalKey
+          ? await sql`
+              UPDATE fb_organic_posts
+              SET
+                enrichment_status = 'enriched',
+                enriched_at = NOW(),
+                r2_video_key = ${results.r2VideoKey},
+                r2_original_key = ${results.r2OriginalKey},
+                media_type = ${mediaType},
+                updated_at = NOW()
+              WHERE id = ${postId} AND org_id = ${orgId}
+              RETURNING id
+            `
+          : await sql`
+              UPDATE fb_organic_posts
+              SET
+                enrichment_status = 'enriched',
+                enriched_at = NOW(),
+                r2_video_key = ${results.r2VideoKey},
+                media_type = ${mediaType},
+                updated_at = NOW()
+              WHERE id = ${postId} AND org_id = ${orgId}
+              RETURNING id
+            `;
+
+        if (!updatedRows.length) {
+          return c.json({ success: false, error: 'Post not found' }, 404);
+        }
+      } else if (results.r2OriginalKey) {
+        const updatedRows = await sql`
+          UPDATE fb_organic_posts
+          SET
+            r2_original_key = ${results.r2OriginalKey},
+            updated_at = NOW()
+          WHERE id = ${postId} AND org_id = ${orgId}
+          RETURNING id
+        `;
+
+        if (!updatedRows.length) {
+          return c.json({ success: false, error: 'Post not found' }, 404);
+        }
+      }
     }
 
     return c.json({ success: true, data: { postId, ...results } });

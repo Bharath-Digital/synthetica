@@ -17,6 +17,7 @@ import {
   getViralHighlights,
   createScan,
   getScansByOrg,
+  updatePostMedia,
   type MonitoredFBPage,
   type FBOrganicPost,
   type OrganicViralScan,
@@ -37,6 +38,15 @@ interface CreatePageBody {
 interface IngestPostsBody {
   urls: string[];
   pageId?: string;
+}
+
+interface PostEnrichmentBody {
+  mediaType?: FBOrganicPost['mediaType'];
+  mediaUrl?: string | null;
+  r2VideoKey?: string | null;
+  r2OriginalKey?: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
 }
 
 interface OrganicViralPostsQuery {
@@ -100,6 +110,18 @@ function toNullableNumber(value: unknown): number | null {
 
 function toNumber(value: unknown): number {
   return Number(value ?? 0);
+}
+
+function isNullableUrl(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && isValidUrl(value));
+}
+
+function isNullableNonEmptyString(value: unknown): value is string | null {
+  return value === null || isNonEmptyString(value);
+}
+
+function isNullablePositiveNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0);
 }
 
 function getNeonUrl(env: HonoEnv['Bindings']): string {
@@ -740,6 +762,139 @@ app.get('/posts/:id', async (c) => {
     return c.json<ApiResponse<never>>({
       success: false,
       error: 'Failed to fetch post detail',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/enrich - Accept local worker enrichment results
+app.post('/posts/:id/enrich', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  let body: PostEnrichmentBody;
+  try {
+    body = await c.req.json<PostEnrichmentBody>();
+  } catch {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Invalid JSON body',
+    }, 400);
+  }
+
+  const allowedMediaTypes = new Set<NonNullable<FBOrganicPost['mediaType']>>(['video', 'image', 'link', 'carousel']);
+  if (body.mediaType !== undefined && body.mediaType !== null && !allowedMediaTypes.has(body.mediaType)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'mediaType must be one of: video, image, link, carousel',
+    }, 400);
+  }
+
+  if (body.mediaUrl !== undefined && !isNullableUrl(body.mediaUrl)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'mediaUrl must be a valid absolute URL or null',
+    }, 400);
+  }
+
+  if (body.r2VideoKey !== undefined && !isNullableNonEmptyString(body.r2VideoKey)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'r2VideoKey must be a non-empty string or null',
+    }, 400);
+  }
+
+  if (body.r2OriginalKey !== undefined && !isNullableNonEmptyString(body.r2OriginalKey)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'r2OriginalKey must be a non-empty string or null',
+    }, 400);
+  }
+
+  if (body.mediaWidth !== undefined && !isNullablePositiveNumber(body.mediaWidth)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'mediaWidth must be a positive number or null',
+    }, 400);
+  }
+
+  if (body.mediaHeight !== undefined && !isNullablePositiveNumber(body.mediaHeight)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'mediaHeight must be a positive number or null',
+    }, 400);
+  }
+
+  const hasPayload =
+    body.mediaType !== undefined ||
+    body.mediaUrl !== undefined ||
+    body.r2VideoKey !== undefined ||
+    body.r2OriginalKey !== undefined ||
+    body.mediaWidth !== undefined ||
+    body.mediaHeight !== undefined;
+
+  if (!hasPayload) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'At least one enrichment field is required',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const rows = await sql`
+      SELECT * FROM fb_organic_posts WHERE id = ${postId}
+    `;
+    const row = rows[0];
+
+    if (!row) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    const post = mapFBOrganicPostRow(row as Record<string, unknown>);
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const updatedPost = await updatePostMedia(sql, postId, {
+      mediaType: body.mediaType !== undefined ? body.mediaType : undefined,
+      mediaUrl: body.mediaUrl !== undefined ? body.mediaUrl : undefined,
+      r2VideoKey: body.r2VideoKey !== undefined ? body.r2VideoKey : undefined,
+      r2OriginalKey: body.r2OriginalKey !== undefined ? body.r2OriginalKey : undefined,
+      mediaWidth: body.mediaWidth !== undefined ? body.mediaWidth : undefined,
+      mediaHeight: body.mediaHeight !== undefined ? body.mediaHeight : undefined,
+      enrichmentStatus: 'enriched',
+      enrichedAt: new Date().toISOString(),
+    });
+
+    if (!updatedPost) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    return c.json<ApiResponse<FBOrganicPost>>({
+      success: true,
+      data: updatedPost,
+    });
+  } catch (error) {
+    console.error('Error enriching organic viral post:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to update post enrichment',
     }, 500);
   }
 });
