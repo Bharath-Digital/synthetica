@@ -573,6 +573,19 @@ function deriveHalfLifeHours(
   return Math.round(clamp(base, 6, 72));
 }
 
+const ORGANIC_VIRAL_API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  'https://synthetica-api.ashwinsokke.workers.dev'
+).replace(/\/$/, '');
+
+/** Resolve relative API paths to absolute URLs */
+function resolveApiUrl(url: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  if (url.startsWith('/api/')) return `${ORGANIC_VIRAL_API_BASE}${url}`;
+  return url;
+}
+
 export function normalizeOrganicViralPost(payload: unknown): NormalizedPost {
   const record = asRecord(payload);
   const analysis = getAnalysisRecord(record);
@@ -652,7 +665,7 @@ export function normalizeOrganicViralPost(payload: unknown): NormalizedPost {
     sharesCount,
     viralScore,
     postedAt,
-    thumbnailUrl,
+    thumbnailUrl: resolveApiUrl(thumbnailUrl),
     postUrl:
       readString(record, [
         'postUrl',
@@ -663,8 +676,8 @@ export function normalizeOrganicViralPost(payload: unknown): NormalizedPost {
         'facebook_url',
         'url',
       ]) ?? null,
-    videoUrl,
-    downloadUrl,
+    videoUrl: resolveApiUrl(videoUrl),
+    downloadUrl: resolveApiUrl(downloadUrl),
     status,
     isVideo,
     analysis: {
