@@ -390,7 +390,7 @@ export default function OrganicViralPage() {
   const pagePostCountsRequestId = useRef(0);
 
   const navigateToPage = useCallback((pageId: string) => {
-    window.location.href = `/dashboard/organic-viral/pages/${encodeURIComponent(pageId)}`;
+    window.location.href = `/dashboard/organic-viral/page-detail?id=${encodeURIComponent(pageId)}`;
   }, []);
 
   const loadPagePostCounts = useCallback(async (pagesToLoad: NormalizedPage[]) => {
@@ -852,7 +852,7 @@ export default function OrganicViralPage() {
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            window.location.href = `/dashboard/organic-viral/pages/${encodeURIComponent(page.id)}`;
+                            window.location.href = `/dashboard/organic-viral/page-detail?id=${encodeURIComponent(page.id)}`;
                           }}
                           className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)]"
                         >

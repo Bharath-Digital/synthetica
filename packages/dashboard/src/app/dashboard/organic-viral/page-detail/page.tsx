@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { triggerScan } from '@/lib/api';
 import { fetchPageDetail, fetchPagePosts } from '@/lib/organic-viral-api';
 
@@ -825,9 +825,9 @@ function PostModal({
   );
 }
 
-export default function OrganicViralPageDetail() {
-  const params = useParams();
-  const pageId = decodeURIComponent(getRouteParam(params.pageId));
+function OrganicViralPageDetailInner() {
+  const searchParams = useSearchParams();
+  const pageId = searchParams.get('id') || '';
   const [pageDetail, setPageDetail] = useState<NormalizedPageDetail | null>(null);
   const [posts, setPosts] = useState<NormalizedPost[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -1384,5 +1384,14 @@ function IconThumb({ className }: { className?: string }) {
         d="M14 9V5.5A2.5 2.5 0 0 0 11.5 3L7 10v11h9.3a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 17.8 10H14ZM7 10H4v11h3V10Z"
       />
     </svg>
+  );
+}
+
+// Default export wraps with Suspense for useSearchParams compatibility in static export
+export default function OrganicViralPageDetail() {
+  return (
+    <Suspense fallback={<div className="flex h-96 items-center justify-center text-[var(--color-text-secondary)]">Loading...</div>}>
+      <OrganicViralPageDetailInner />
+    </Suspense>
   );
 }
