@@ -7,6 +7,7 @@ import type {
   DemographicHCES,
   DemographicTelecom,
   DemographicRBIConfidence,
+  FBOrganicPost as SharedFBOrganicPost,
 } from '@synthetica/shared';
 
 // Configure Neon for Cloudflare Workers
@@ -646,36 +647,7 @@ export interface UpdateMonitoredFBPageInput {
   lastScanPostCount?: number;
 }
 
-export interface FBOrganicPost {
-  id: number;
-  orgId: string;
-  pageId: string;
-  fbPostId: string | null;
-  postUrl: string;
-  postType: string;
-  caption: string | null;
-  likesCount: number;
-  commentsCount: number;
-  sharesCount: number;
-  viralScore: number;
-  rawEngagement: number;
-  videoDurationSec: number | null;
-  thumbnailUrl: string | null;
-  r2ThumbnailKey: string | null;
-  mediaType: 'video' | 'image' | 'link' | 'carousel' | null;
-  mediaUrl: string | null;
-  r2VideoKey: string | null;
-  r2OriginalKey: string | null;
-  mediaWidth: number | null;
-  mediaHeight: number | null;
-  enrichmentStatus: 'pending' | 'enriched' | 'failed' | 'unavailable';
-  enrichedAt: string | null;
-  postedAt: string | null;
-  scrapedAt: string;
-  scanId: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
+export type FBOrganicPost = SharedFBOrganicPost;
 
 export interface CreateFBOrganicPostInput {
   orgId: string;
@@ -799,15 +771,20 @@ function mapMonitoredFBPage(row: Record<string, unknown>): MonitoredFBPage {
  * Convert an R2 key like "organic-viral/orgId/pageId/postId/video.mp4"
  * into the serving URL "/api/v1/organic-viral/media/orgId/pageId/postId/video.mp4"
  */
-function r2KeyToMediaUrl(r2Key: string | null): string | null {
+export function r2KeyToMediaUrl(r2Key: string | null): string | null {
   if (!r2Key) return null;
   const prefix = 'organic-viral/';
-  if (!r2Key.startsWith(prefix)) return null;
-  const path = r2Key.slice(prefix.length);
+  const normalizedKey = r2Key.trim();
+  if (!normalizedKey.startsWith(prefix)) return null;
+  const path = normalizedKey.slice(prefix.length);
+  const segments = path.split('/');
+  if (segments.length !== 4 || segments.some((segment) => segment.length === 0)) {
+    return null;
+  }
   return `/api/v1/organic-viral/media/${path}`;
 }
 
-function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
+export function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
   const r2VideoKey = toNullableString(row['r2_video_key']);
   return {
     id: toNumber(row['id']),
@@ -815,7 +792,7 @@ function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & { r2Vid
     pageId: String(row['page_id']),
     fbPostId: toNullableString(row['fb_post_id']),
     postUrl: String(row['post_url']),
-    postType: String(row['post_type']),
+    postType: String(row['post_type']) as FBOrganicPost['postType'],
     caption: toNullableString(row['caption']),
     likesCount: toNumber(row['likes_count']),
     commentsCount: toNumber(row['comments_count']),

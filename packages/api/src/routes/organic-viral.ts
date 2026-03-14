@@ -160,15 +160,20 @@ function createSql(env: HonoEnv['Bindings']): NeonQueryFunction<false, false> {
  * Convert an R2 key like "organic-viral/orgId/pageId/postId/video.mp4"
  * into the serving URL "/api/v1/organic-viral/media/orgId/pageId/postId/video.mp4"
  */
-function r2KeyToMediaUrl(r2Key: string | null): string | null {
+export function r2KeyToMediaUrl(r2Key: string | null): string | null {
   if (!r2Key) return null;
   const prefix = 'organic-viral/';
-  if (!r2Key.startsWith(prefix)) return null;
-  const path = r2Key.slice(prefix.length);
+  const normalizedKey = r2Key.trim();
+  if (!normalizedKey.startsWith(prefix)) return null;
+  const path = normalizedKey.slice(prefix.length);
+  const segments = path.split('/');
+  if (segments.length !== 4 || segments.some((segment) => segment.length === 0)) {
+    return null;
+  }
   return `/api/v1/organic-viral/media/${path}`;
 }
 
-function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
+export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
   const r2VideoKey = toNullableString(row['r2_video_key']);
   return {
     id: toNumber(row['id']),
@@ -176,7 +181,7 @@ function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { r2
     pageId: String(row['page_id']),
     fbPostId: toNullableString(row['fb_post_id']),
     postUrl: String(row['post_url']),
-    postType: String(row['post_type']),
+    postType: String(row['post_type']) as FBOrganicPost['postType'],
     caption: toNullableString(row['caption']),
     likesCount: toNumber(row['likes_count']),
     commentsCount: toNumber(row['comments_count']),
