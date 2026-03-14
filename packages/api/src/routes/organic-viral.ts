@@ -1314,6 +1314,23 @@ export function r2KeyToMediaUrl(r2Key: string | null): string | null {
   return `/api/v1/organic-viral/media/${path}`;
 }
 
+// Module-level base URL — set from first request's origin
+let _apiOrigin: string | null = null;
+export function setApiOrigin(url: string) {
+  if (!_apiOrigin) {
+    try { _apiOrigin = new URL(url).origin; } catch { /* ignore */ }
+  }
+}
+
+function toAbsoluteApiUrl(relativeUrl: string | null): string | null {
+  if (!relativeUrl) return null;
+  if (relativeUrl.startsWith('http://') || relativeUrl.startsWith('https://')) return relativeUrl;
+  if (relativeUrl.startsWith('/api/') && _apiOrigin) {
+    return `${_apiOrigin}${relativeUrl}`;
+  }
+  return relativeUrl;
+}
+
 export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
   const r2VideoKey = toNullableString(row['r2_video_key']);
   return {
@@ -1331,13 +1348,13 @@ export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost
     viralScore: Number(row['viral_score'] ?? 0),
     rawEngagement: toNumber(row['raw_engagement']),
     videoDurationSec: toNullableNumber(row['video_duration_sec']),
-    thumbnailUrl: toNullableString(row['thumbnail_url']),
+    thumbnailUrl: toAbsoluteApiUrl(toNullableString(row['thumbnail_url'])),
     r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
     perceptualHash: toNullableString(row['perceptual_hash']),
     mediaType: (row['media_type'] as FBOrganicPost['mediaType']) ?? null,
     mediaUrl: toNullableString(row['media_url']),
     r2VideoKey,
-    r2VideoUrl: r2KeyToMediaUrl(r2VideoKey),
+    r2VideoUrl: toAbsoluteApiUrl(r2KeyToMediaUrl(r2VideoKey)),
     r2OriginalKey: toNullableString(row['r2_original_key']),
     mediaWidth: toNullableNumber(row['media_width']),
     mediaHeight: toNullableNumber(row['media_height']),

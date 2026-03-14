@@ -22,7 +22,7 @@ import demographicsRoutes from './routes/demographics.js';
 import personasRoutes from './routes/personas.js';
 import predictionsRoutes from './routes/predictions.js';
 import adReceptionRoutes from './routes/ad-reception.js';
-import organicViralRoutes from './routes/organic-viral.js';
+import organicViralRoutes, { setApiOrigin } from './routes/organic-viral.js';
 import scanQueueRoutes from './routes/scan-queue.js';
 import mediaRoutes from './routes/media.js';
 import batchScanRoutes from './routes/batch-scan.js';
@@ -54,6 +54,9 @@ app.use('*', cors({
   credentials: true,
 }));
 
+// Capture API origin from first request (for absolute media URLs in responses)
+app.use('*', async (c, next) => { setApiOrigin(c.req.url); return next(); });
+
 // Health check (no auth required)
 app.route('/api/v1/health', healthRoutes);
 
@@ -74,7 +77,7 @@ app.use('/api/v1/personas/*', authMiddleware);
 app.use('/api/v1/predictions/*', authMiddleware);
 app.use('/api/v1/ad-reception/*', authMiddleware);
 // Auth for organic-viral — skip media routes (public, videos load via <video src>)
-app.use('/api/v1/organic-viral/*', async (c, next) => {
+app.use('/api/v1/organic-viral/*', async (c: any, next: any) => {
   if (c.req.path.includes('/media/')) {
     return next();
   }
