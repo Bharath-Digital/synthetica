@@ -5,7 +5,6 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
   'https://synthetica-api.ashwinsokke.workers.dev'
 ).replace(/\/$/, '');
-const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...';
 
 type JsonValue = Record<string, unknown> | unknown[] | null;
 
@@ -21,11 +20,12 @@ async function fetchOrganicViralApi<T>(
     const token = await getAccessToken();
     const headers: HeadersInit = {
       ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-      apikey: ANON_KEY,
       ...(options.headers || {}),
     };
 
-    (headers as Record<string, string>).Authorization = `Bearer ${token || ANON_KEY}`;
+    if (token) {
+      (headers as Record<string, string>).Authorization = `Bearer ${token}`;
+    }
 
     const response = await fetch(`${API_URL}${endpoint}`, {
       ...options,
