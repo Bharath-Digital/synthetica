@@ -16,6 +16,7 @@ import pg from 'pg';
 import { normalizeFBUrl, sleep } from './utils.js';
 
 const DEFAULT_LIMIT = 20;
+const DEFAULT_MIN_LIKES = 200;
 const POST_DELAY_MS = 2_000;
 const DEFAULT_API_BASE_URL = 'https://synthetica-api.ashwinsokke.workers.dev';
 const MB = 1024 * 1024;
@@ -29,6 +30,7 @@ interface CliOptions {
   orgId: string;
   dryRun: boolean;
   retryFailed: boolean;
+  minLikes: number;
 }
 
 interface PendingPost {
@@ -37,6 +39,7 @@ interface PendingPost {
   page_id: string;
   post_url: string;
   post_type: 'reel' | 'video';
+  likes_count: number;
   enrichment_status: string | null;
   created_at: string;
 }
@@ -76,8 +79,9 @@ class RetryableError extends Error {
 
 function printUsage(): void {
   console.log(
-    'Usage: pnpm --filter @synthetica/scraper enrich -- --org-id <id> [--limit N] [--dry-run] [--retry-failed]'
+    'Usage: pnpm --filter @synthetica/scraper enrich -- --org-id <id> [--limit N] [--min-likes N] [--dry-run] [--retry-failed]'
   );
+  console.log('  --min-likes N  Only enrich posts with >= N likes (default: 200, use 0 to disable)');
 }
 
 function parseArgs(argv: string[]): CliOptions {
@@ -85,6 +89,7 @@ function parseArgs(argv: string[]): CliOptions {
   let orgId: string | null = null;
   let dryRun = false;
   let retryFailed = false;
+  let minLikes = DEFAULT_MIN_LIKES;
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -126,6 +131,22 @@ function parseArgs(argv: string[]): CliOptions {
       continue;
     }
 
+    if (arg === '--min-likes') {
+      const next = argv[index + 1];
+      if (!next) {
+        throw new Error('--min-likes requires a value');
+      }
+
+      const parsed = Number.parseInt(next, 10);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        throw new Error('--min-likes must be a non-negative integer');
+      }
+
+      minLikes = parsed;
+      index += 1;
+      continue;
+    }
+
     if (arg === '--help' || arg === '-h') {
       printUsage();
       process.exit(0);
@@ -143,6 +164,7 @@ function parseArgs(argv: string[]): CliOptions {
     orgId,
     dryRun,
     retryFailed,
+    minLikes,
   };
 }
 
@@ -180,20 +202,40 @@ async function getPostsToEnrich(
   pool: pg.Pool,
   orgId: string,
   limit: number,
-  retryFailed: boolean
+  retryFailed: boolean,
+  minLikes: number
 ): Promise<PendingPost[]> {
   const result = await pool.query<PendingPost>(
-    `SELECT id::text, org_id, page_id, post_url, post_type, enrichment_status, created_at::text
+    `SELECT id::text, org_id, page_id, post_url, post_type, COALESCE(likes_count, 0) as likes_count, enrichment_status, created_at::text
      FROM fb_organic_posts
      WHERE COALESCE(enrichment_status, 'pending') = ANY($2::text[])
        AND (post_type = 'reel' OR post_type = 'video')
        AND org_id = $1
-     ORDER BY created_at ASC
+       AND COALESCE(likes_count, 0) >= $4
+     ORDER BY likes_count DESC, created_at ASC
      LIMIT $3`,
-    [orgId, buildQueryStatuses(retryFailed), limit]
+    [orgId, buildQueryStatuses(retryFailed), limit, minLikes]
   );
 
   return result.rows;
+}
+
+async function markBelowThresholdSkipped(
+  pool: pg.Pool,
+  orgId: string,
+  minLikes: number
+): Promise<number> {
+  const result = await pool.query(
+    `UPDATE fb_organic_posts
+     SET enrichment_status = 'skipped_low_engagement', updated_at = NOW()
+     WHERE org_id = $1
+       AND (post_type = 'reel' OR post_type = 'video')
+       AND COALESCE(enrichment_status, 'pending') IN ('pending', 'stub')
+       AND COALESCE(likes_count, 0) < $2`,
+    [orgId, minLikes]
+  );
+
+  return result.rowCount ?? 0;
 }
 
 function getYtDlpFormat(post: PendingPost): string {
@@ -571,14 +613,22 @@ async function main(): Promise<void> {
   });
 
   try {
-    const posts = await getPostsToEnrich(pool, options.orgId, options.limit, options.retryFailed);
+    // Mark low-engagement posts as skipped so they don't clutter future runs
+    if (options.minLikes > 0) {
+      const skippedCount = await markBelowThresholdSkipped(pool, options.orgId, options.minLikes);
+      if (skippedCount > 0) {
+        console.log(`Skipped ${skippedCount} post(s) below ${options.minLikes} likes threshold`);
+      }
+    }
+
+    const posts = await getPostsToEnrich(pool, options.orgId, options.limit, options.retryFailed, options.minLikes);
     if (!posts.length) {
-      console.log('No matching Facebook video/reel posts need enrichment.');
+      console.log(`No matching Facebook video/reel posts need enrichment (min likes: ${options.minLikes}).`);
       return;
     }
 
     console.log(
-      `Found ${posts.length} post(s) for org ${options.orgId} ${options.dryRun ? '(dry-run)' : ''}`.trim()
+      `Found ${posts.length} post(s) for org ${options.orgId} (min ${options.minLikes} likes) ${options.dryRun ? '(dry-run)' : ''}`.trim()
     );
 
     let enrichedCount = 0;
