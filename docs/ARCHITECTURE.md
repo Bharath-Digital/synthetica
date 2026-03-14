@@ -1,562 +1,377 @@
 # Synthetica Architecture
 
-## System Overview
+Last verified against the repository on 2026-03-14.
 
-Synthetica is a multi-layer creative strategy engine deployed on Cloudflare's edge infrastructure. The system processes consumer intelligence through a pipeline: **Scrape → Extract → Calibrate → Generate Personas → Build Strategy → Predict → Brief → Shadow Validate**.
+## Current Architecture
 
-```
-                    ┌─────────────────────────────────────┐
-                    │         CLIENT LAYER                  │
-                    │                                       │
-                    │  ┌──────────────────────────────┐    │
-                    │  │     Next.js 15 Dashboard       │    │
-                    │  │     (Cloudflare Pages)         │    │
-                    │  │                                │    │
-                    │  │  12 pages · Dark theme · SSG   │    │
-                    │  └──────────────┬─────────────────┘    │
-                    └─────────────────┼─────────────────────┘
-                                      │ HTTPS
-                                      ▼
-                    ┌─────────────────────────────────────┐
-                    │         API GATEWAY                   │
-                    │                                       │
-                    │  ┌──────────────────────────────┐    │
-                    │  │     Hono on CF Workers          │    │
-                    │  │                                │    │
-                    │  │  Middleware Chain:              │    │
-                    │  │  Auth → Rate Limit → Sentry    │    │
-                    │  │  → Performance → Route Handler │    │
-                    │  │                                │    │
-                    │  │  10 Route Groups · 35+ Endpoints│   │
-                    │  └──────────────┬─────────────────┘    │
-                    └─────────────────┼─────────────────────┘
-                                      │
-              ┌───────────────────────┼───────────────────────┐
-              │                       │                       │
-              ▼                       ▼                       ▼
-┌──────────────────────┐ ┌──────────────────┐ ┌──────────────────────┐
-│   INTELLIGENCE LAYER  │ │  STRATEGY LAYER   │ │    OUTPUT LAYER       │
-│                       │ │                   │ │                       │
-│ ┌───────────────────┐│ │┌─────────────────┐│ │┌─────────────────────┐│
-│ │ CISE Engine       ││ ││ Theme Extractor  ││ ││ Brief Generator     ││
-│ │ 8 scrapers        ││ ││ Angle Generator  ││ ││ Creative Generator  ││
-│ │ LLM extraction    ││ ││ Format Recommend ││ ││ Recommendation Eng  ││
-│ │ Pack builder      ││ ││ Matrix Builder   ││ ││ Shadow Pipeline     ││
-│ └───────────────────┘│ ││ LLM Jury (3 AI) ││ │└─────────────────────┘│
-│ ┌───────────────────┐│ │└─────────────────┘│ │┌─────────────────────┐│
-│ │ Demographics      ││ │┌─────────────────┐│ ││ Prediction Engine   ││
-│ │ HCES · TRAI · RBI ││ ││ Persona Engine   ││ ││ Concept → Gate →   ││
-│ │ Kantar TGI        ││ ││ Generator        ││ ││ Execution          ││
-│ │ ETL Orchestrator  ││ ││ Calibrator       ││ ││ YouTube/Display    ││
-│ │ Pop Weighting     ││ ││ Jury Manager     ││ ││ Session Orchestratr││
-│ └───────────────────┘│ ││ Multilingual (8) ││ │└─────────────────────┘│
-│ ┌───────────────────┐│ │└─────────────────┘│ │┌─────────────────────┐│
-│ │ Ad Reception      ││ │                   │ ││ Compliance          ││
-│ │ YouTube ads       ││ │                   │ ││ DPDP linter         ││
-│ │ Reddit ads        ││ │                   │ ││ Billing credits     ││
-│ │ Analyzer          ││ │                   │ │└─────────────────────┘│
-│ └───────────────────┘│ │                   │ │                       │
-└──────────────────────┘ └──────────────────┘ └──────────────────────┘
-              │                       │                       │
-              └───────────────────────┼───────────────────────┘
-                                      │
-              ┌───────────────────────┼───────────────────────┐
-              │                       │                       │
-              ▼                       ▼                       ▼
-┌──────────────────────┐ ┌──────────────────┐ ┌──────────────────────┐
-│   Cloudflare D1      │ │  Neon PostgreSQL  │ │   Cloudflare R2      │
-│   (SQLite @ Edge)    │ │  (Serverless PG)  │ │   (S3-compatible)    │
-│                      │ │                   │ │                       │
-│ 5 tables:            │ │ 13 tables:        │ │ Media assets:         │
-│ organizations        │ │ cise_sources      │ │ Ad creatives          │
-│ brands               │ │ cise_extractions  │ │ Thumbnails            │
-│ strategy_sessions    │ │ focus_group_packs │ │ Reports               │
-│ shadow_campaigns     │ │ personas          │ │ CSV uploads           │
-│ credit_transactions  │ │ predictions       │ │                       │
-│                      │ │ + 8 more...       │ │                       │
-└──────────────────────┘ └──────────────────┘ └──────────────────────┘
-              │
-              └──────────► Supabase Auth (JWT + RLS)
+Synthetica is now a Cloudflare-first application with one important exception: the primary analytical/content database lives on Railway PostgreSQL and is reached from Cloudflare Workers through Hyperdrive. The organic viral pipeline is split between Cloudflare edge services and a local scraper/enrichment worker:
+
+- API: Cloudflare Workers (`synthetica-api.ashwinsokke.workers.dev`)
+- Dashboard: Cloudflare Pages (`synthetica.bharath-digital.com`)
+- Object storage: Cloudflare R2 (`synthetica-assets`)
+- Ops/cache/queues: Cloudflare D1 (`synthetica-d1`)
+- Postgres proxy: Cloudflare Hyperdrive
+- Primary relational database: Railway PostgreSQL
+
+The repo still contains older `Neon` naming in file names and env vars such as `infra/neon-schema.sql` and `NEON_DATABASE_URL`, but the Worker runtime already prefers `env.HYPERDRIVE.connectionString` when it is available.
+
+## Monorepo Structure
+
+- `packages/api`: Hono API deployed to Cloudflare Workers
+- `packages/dashboard`: Next.js 15 dashboard deployed to Cloudflare Pages via OpenNext
+- `packages/scraper`: local Facebook scraper and `yt-dlp` enrichment worker
+- `packages/shared`: shared types, constants, and utilities
+- `infra/`: legacy schema/setup artifacts for the Postgres layer (`neon-schema.sql`, migrations, setup scripts)
+
+## Runtime Topology
+
+```mermaid
+flowchart LR
+  Dashboard["Dashboard<br/>Next.js 15 on CF Pages<br/>synthetica.bharath-digital.com"]
+  API["API<br/>Hono on CF Workers<br/>synthetica-api.ashwinsokke.workers.dev"]
+  D1["Cloudflare D1<br/>ops, queues, rate limits"]
+  R2["Cloudflare R2<br/>synthetica-assets"]
+  Hyperdrive["Cloudflare Hyperdrive"]
+  PG["Railway PostgreSQL<br/>primary content + analytics store"]
+  Scraper["Local scraper/enrichment worker<br/>Playwright + yt-dlp"]
+  FB["Facebook pages / posts"]
+
+  Dashboard --> API
+  API --> D1
+  API --> R2
+  API --> Hyperdrive --> PG
+
+  FB --> Scraper
+  Scraper --> API
+  Scraper --> R2
+  Scraper --> PG
 ```
 
-## Data Pipeline Flow
+## Component Responsibilities
 
-### Full Strategy Session Pipeline
+### `packages/api`
 
-```
-1. Brand Onboarding
-   └─▶ Create org + brand in D1
-   └─▶ Set category + target geography
+The Worker is the public control plane. It:
 
-2. CISE Intelligence Gathering
-   └─▶ Scrape 8 platforms (Amazon, Flipkart, Reddit, YouTube, Quora, Twitter, ShareChat, Meta)
-   └─▶ Store raw data in Neon (cise_sources)
-   └─▶ LLM extraction: pain points, desires, triggers, objections
-   └─▶ Store extractions in Neon (cise_extractions)
-   └─▶ Compile Focus Group Pack (focus_group_packs)
+- exposes the Hono API under `/api/v1/*`
+- handles auth, rate limiting, CORS, performance, and error middleware
+- uses D1 for operational state such as queues and rate limits
+- uses Hyperdrive-backed Postgres for monitored pages, posts, scans, analytics, timing, personas, demographics, and predictions
+- serves public media under `/api/v1/organic-viral/media/*`
+- runs the only in-repo Cloudflare cron: Monday at `06:00 UTC`
 
-3. Demographic Calibration
-   └─▶ Load HCES expenditure data for category + state
-   └─▶ Load TRAI telecom penetration for digital behavior
-   └─▶ Load RBI consumer confidence for spending intentions
-   └─▶ Calculate population weights (bias correction)
+Important route groups:
 
-4. Persona Generation
-   └─▶ Generate 15-25 personas per category+geo
-   └─▶ Apply population weights (underrepresented groups boosted)
-   └─▶ Add multilingual capabilities (8 languages)
-   └─▶ Assemble jury (strategy=15, quick=7)
-   └─▶ Ensure diversity (gender, age, geo, language, NCCS)
+- `/api/v1/organic-viral`
+- `/api/v1/batch`
+- `/api/v1/media-upload`
+- `/api/v1/crawl`
+- `/api/v1/brands`
+- `/api/v1/cise`
+- `/api/v1/strategy`
+- `/api/v1/predictions`
 
-5. Strategy Matrix (TAFP)
-   └─▶ Extract themes from CISE intelligence
-   └─▶ Generate angles per theme (emotional, rational, social proof, etc.)
-   └─▶ Recommend formats per angle (static, carousel, video, reels)
-   └─▶ Build matrix: Theme × Angle × Format × Persona
-   └─▶ LLM Jury scores each cell (GPT-4o + Claude + Gemini)
+### `packages/dashboard`
 
-6. Prediction
-   └─▶ Stage 1: Concept prediction (pre-production)
-   └─▶ Percentile gate: Top 40% produce / Middle 30% revise / Bottom 30% kill
-   └─▶ Stage 2: Execution prediction (post-production, with vision)
-   └─▶ YouTube/Display specific predictions
+The dashboard is a Next.js 15 app deployed to Cloudflare Pages. It talks to the Worker API, uses Supabase auth tokens client-side, and renders the organic viral views from:
 
-7. Brief Generation
-   └─▶ Top-ranked cells → production-ready briefs
-   └─▶ Headline, body copy, CTA, visual direction, color palette, music mood
+- `src/app/dashboard/organic-viral/page.tsx`
+- `src/app/dashboard/organic-viral/page-detail/page.tsx`
+- `src/lib/organic-viral-api.ts`
 
-8. Creative Generation (optional)
-   └─▶ AI-generated ad copy in multiple languages
-   └─▶ DALL-E image prompts
-   └─▶ Video scripts with shot lists
-   └─▶ Festival adaptations
-   └─▶ A/B variant generation
+### `packages/scraper`
 
-9. Shadow Mode (calibration)
-   └─▶ Import historical campaign data (CSV or API)
-   └─▶ Run retroactive predictions
-   └─▶ Calculate accuracy (Spearman ρ)
-   └─▶ Calibration loop adjusts weights
-   └─▶ Self-competition detection
-```
+The scraper package is not deployed to Cloudflare. It runs locally and does the work that the Worker intentionally avoids:
 
-## Multi-Model LLM Jury
+- page scraping through Playwright (`fb-page-scraper.ts`)
+- post parsing and normalization
+- video download with `yt-dlp` (`enrichment-worker.ts`)
+- R2 upload, including multipart uploads for large videos
+- direct Postgres reads for posts needing enrichment
+- authenticated calls back into the Worker’s `/api/v1/media-upload/*` endpoints
 
-The jury system uses three models for consensus-based scoring:
+### `packages/shared`
 
-| Model | Role | Cost Tier |
-|-------|------|-----------|
-| GPT-4o | Primary evaluator | Stage 2 (high-scoring concepts) |
-| Claude Sonnet | Cross-validation | Stage 2 |
-| Gemini Pro | Third opinion + tie-breaking | Stage 2 |
-| GPT-4o-mini | Fast screening | Stage 1 (initial scoring) |
-| Claude Haiku | Fast screening | Stage 1 |
+This package carries the shared contract between API, dashboard, and scraper:
 
-**Consensus algorithm**: Weighted average of model scores. If any two models disagree by >20 points, the cell is flagged for human review.
+- organic viral types
+- API response envelopes
+- IDs, constants, and utility helpers
 
-**Cost optimization**: Stage 1 uses cheap models (Haiku/4o-mini) to screen all matrix cells. Only the top-scoring concepts escalate to the expensive 3-model jury.
+## Storage Model
 
-## Auth Flow
+### Cloudflare D1
 
-```
-User Login (Supabase Auth)
-    └─▶ JWT issued with org_id claim
-    └─▶ Bearer token sent with every API request
-    └─▶ auth.ts middleware verifies JWT signature
-    └─▶ Extracts org_id from token
-    └─▶ Route handlers scope queries to org's brands
-    └─▶ D1 queries filter by org_id
-    └─▶ Neon queries use org's brand IDs
-```
+D1 is the operational store. In the current codebase it holds:
 
-## Edge Deployment
+- org and brand metadata
+- strategy session metadata
+- shadow campaign billing metadata
+- CISE queue/control data
+- organic viral rate limits
+- scan queue state
+- crawl job state
 
-| Component | Region | Latency |
-|-----------|--------|---------|
-| CF Workers (API) | Global (300+ PoPs) | <50ms cold start |
-| D1 Database | APAC | <10ms read from APAC |
-| R2 Storage | APAC | Regional auto-replication |
-| Neon PostgreSQL | us-east-1 (Neon serverless) | ~100ms from India |
-| CF Pages (Dashboard) | Global CDN | <20ms for static assets |
-| Supabase Auth | Singapore | <50ms from India |
+### Railway PostgreSQL via Hyperdrive
 
-## Service Communication
+Postgres is the durable analytical/content store for the app’s heavier datasets:
 
-All services are in-process (single CF Worker). No inter-service HTTP calls. Services call each other via direct TypeScript imports:
+- monitored Facebook pages
+- scraped Facebook posts
+- enrichment metadata
+- weekly scan records
+- timing snapshots
+- demographics
+- personas
+- predictions
+- viral analytics artifacts
 
-```typescript
-// Example: Strategy route handler
-import { ThemeExtractor } from '../services/strategy/theme-extractor.js';
-import { PersonaGenerator } from '../services/personas/generator.js';
-import { ConceptPredictor } from '../services/prediction/concept-predictor.js';
+### Cloudflare R2
+
+R2 stores binary media for the organic viral system:
+
+- videos
+- thumbnails
+- original media assets
+
+Current key pattern:
+
+```text
+organic-viral/{orgId}/{pageId}/{postId}/{filename}
 ```
 
-This means zero network overhead between services — everything runs in a single V8 isolate on the CF Workers edge.
+## Key Flows
 
----
+### 1. Scraping
 
-## PRD v1.3 Flowcharts (Detailed)
+The Worker no longer scrapes Facebook directly. The flow is:
 
-These flowcharts map directly to the 5 architectural gaps addressed in PRD v1.3.
+1. Facebook page or post URL is added through the dashboard or API.
+2. The Worker stores monitored pages and/or stub posts.
+3. The local scraper picks up the work, scrapes Facebook with Playwright, and pushes normalized results back through the API or directly into Postgres-backed records.
+4. Posts are persisted in the Hyperdrive-backed Postgres path, even though some helpers still use legacy `Neon` names.
 
-### Flow 1: Demographic Calibration Pipeline (PRD Gap 1)
+High-signal code paths:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    DEMOGRAPHIC CALIBRATION                           │
-│                                                                      │
-│  ┌──────────────┐   ┌──────────────┐   ┌──────────────────────┐    │
-│  │ HCES 2023-24 │   │  Kantar TGI  │   │ TRAI + IAMAI Reports │    │
-│  │ (Free/MoSPI) │   │ (₹5-15L/yr) │   │    (Free + ₹2-3L)   │    │
-│  │              │   │              │   │                      │    │
-│  │ 260K HH      │   │ 30K+ resp   │   │ 1B+ subscribers      │    │
-│  │ All states   │   │ Media+Brand  │   │ 22 telecom circles   │    │
-│  │ 300+ items   │   │ NCCS cross   │   │ 4G/5G/device data    │    │
-│  └──────┬───────┘   └──────┬───────┘   └──────────┬───────────┘    │
-│         │                  │                       │                │
-│         ▼                  ▼                       ▼                │
-│  ┌─────────────────────────────────────────────────────────┐       │
-│  │              ETL Orchestrator (etl.ts)                    │       │
-│  │  • Incremental loading with change detection              │       │
-│  │  • Cross-dataset joining on state + urban/rural           │       │
-│  │  • Auto cache invalidation on new survey rounds           │       │
-│  └────────────────────────┬────────────────────────────────┘       │
-│                           │                                         │
-│                           ▼                                         │
-│  ┌─────────────────────────────────────────────────────────┐       │
-│  │           Population Weight Calculator (weighting.ts)     │       │
-│  │                                                           │       │
-│  │  Step 1: Population Weighting                             │       │
-│  │    HCES shows 35% supplement spend from NCCS-B Tier-2     │       │
-│  │    → 35/100 personas reflect that segment                 │       │
-│  │                                                           │       │
-│  │  Step 2: Attribute Grounding                              │       │
-│  │    Income range ← HCES                                    │       │
-│  │    Media consumption ← TGI                                │       │
-│  │    Device type + connectivity ← TRAI/IAMAI                │       │
-│  │                                                           │       │
-│  │  Step 3: Behavioral Realism                               │       │
-│  │    Scroll behavior grounded in TGI data                   │       │
-│  │    45yo NCCS-C Lucknow ≠ 24yo NCCS-A Bangalore           │       │
-│  │                                                           │       │
-│  │  Output: Per-persona weight (0.3x – 3.0x)                │       │
-│  └─────────────────────────────────────────────────────────┘       │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- `packages/api/src/services/organic-viral/scan-job.ts`
+- `packages/scraper/src/fb-page-scraper.ts`
+- `packages/api/src/routes/organic-viral.ts`
 
-### Flow 2: Ad Reception Intelligence Pipeline (PRD Gap 2)
+### 2. Enrichment
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                   AD RECEPTION INTELLIGENCE                          │
-│                                                                      │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │             6 CISE Source Categories                    │          │
-│  │                                                        │          │
-│  │  v1.2 Sources:              v1.3 NEW Source:           │          │
-│  │  ① Product Reviews          ⑥ Ad Reception Corpus     │          │
-│  │  ② Reddit Discussions        • YouTube ad comments     │          │
-│  │  ③ YouTube Comments          • Reddit ad threads       │          │
-│  │  ④ Quora Q&A                 • Twitter campaign rx     │          │
-│  │  ⑤ Meta Ad Library           • ShareChat/Moj comments  │          │
-│  │                              • Meta AdLib longevity     │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │         LLM Extraction (ad-reception.ts)                │          │
-│  │  Specialized prompt extracts:                           │          │
-│  │  • Format preferences + sentiment scores                │          │
-│  │  • Ad fatigue triggers + severity                       │          │
-│  │  • Cultural sensitivities + recommendations             │          │
-│  │  • Format durability (avg active days)                  │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │         4 Intelligence Tables (Neon PG)                  │         │
-│  │                                                          │         │
-│  │  category_format_preferences   category_ad_fatigue       │         │
-│  │  ├─ format_type               ├─ fatigue_trigger         │         │
-│  │  ├─ sentiment_score (-100→+100)├─ severity (H/M/L)      │         │
-│  │  ├─ trust_level               ├─ frequency_mentioned     │         │
-│  │  └─ demographic_skew          └─ trending (↑/→/↓)       │         │
-│  │                                                          │         │
-│  │  category_cultural_triggers    category_format_durability│         │
-│  │  ├─ trigger_description       ├─ format_type             │         │
-│  │  ├─ severity                  ├─ avg_active_days          │         │
-│  │  └─ recommendation            └─ confidence_level        │         │
-│  └───────────────────┬──────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │    Injected into Persona "Media Layer"                   │         │
-│  │    → Jury evaluation now includes ad reception context   │         │
-│  └───────────────────────────────────────────────────────┘          │
-└─────────────────────────────────────────────────────────────────────┘
-```
+Enrichment is handled by the local worker, not a Worker cron:
 
-### Flow 3: Two-Stage Prediction Pipeline (PRD Gap 3)
+1. The enrichment worker selects pending `fb_organic_posts`.
+2. `yt-dlp` downloads reel/video media.
+3. Media is uploaded to `synthetica-assets` on R2.
+4. The worker calls `/api/v1/media-upload/:pageId/:postId` or `/api/v1/media-upload/:postId`.
+5. The API updates `fb_organic_posts` with R2 keys and enrichment metadata.
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                  TWO-STAGE PREDICTION                                 │
-│                                                                      │
-│  60 TAFP Combinations (Theme × Angle × Format × Persona)            │
-│  │                                                                   │
-│  ▼                                                                   │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  STAGE 1: CONCEPT PREDICTION (Pre-Production)          │          │
-│  │                                                        │          │
-│  │  Models: GPT-4o-mini + Claude Haiku (cheap screening)  │          │
-│  │  Input: theme + angle + format description + persona   │          │
-│  │  Cost: ~₹200 total for all 60 combinations             │          │
-│  │  Time: 15–20 minutes                                   │          │
-│  │                                                        │          │
-│  │  Output: Concept Prediction Score (CPS) 0–100          │          │
-│  │  Components:                                           │          │
-│  │  • Angle Resonance Score                               │          │
-│  │  • Theme Relevance Score                               │          │
-│  │  • Format Fit Score                                    │          │
-│  │  • Audience Match Score                                │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  PERCENTILE GATE                                        │          │
-│  │                                                        │          │
-│  │  CPS ≥ 65  ───────▶  ✅ PRODUCE (Top 40%)              │          │
-│  │                       ~20-25 concepts proceed           │          │
-│  │                       Production savings: 60-70%        │          │
-│  │                                                        │          │
-│  │  CPS 50-64 ───────▶  🔄 REVISE with jury feedback      │          │
-│  │                       (Middle 30%)                      │          │
-│  │                                                        │          │
-│  │  CPS < 50  ───────▶  ❌ KILL (Bottom 30%)               │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │ (only produced assets)                        │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  STAGE 2: EXECUTION PREDICTION (Post-Production)       │          │
-│  │                                                        │          │
-│  │  Models: GPT-4o + Claude Sonnet + Gemini Pro (full jury)│         │
-│  │  + GPT-4o Vision (for actual creative asset analysis)   │         │
-│  │  Input: finished creative asset (image/video/carousel)  │         │
-│  │                                                        │          │
-│  │  Output: Execution Prediction Score (EPS) 0–100        │          │
-│  │  Composite = CPS × 0.55 + EPS × 0.45                   │          │
-│  │                                                        │          │
-│  │  (Weights start 50/50, learn per-category from          │         │
-│  │   calibration data over time)                           │         │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│             Launch Top 10-15 Creatives                                │
-│                      │                                               │
-│                      ▼                                               │
-│          Real performance data → Calibration Loop                    │
-└─────────────────────────────────────────────────────────────────────┘
-```
+High-signal code paths:
 
-### Flow 4: Shadow Mode Calibration (PRD Gap 4)
+- `packages/scraper/src/enrichment-worker.ts`
+- `packages/api/src/routes/media-upload.ts`
+- `packages/api/src/services/organic-viral/enrichment.ts`
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                      SHADOW MODE                                     │
-│                                                                      │
-│  Brand connects Meta Ads API (read-only)                             │
-│  OR uploads historical CSV                                           │
-│  │                                                                   │
-│  ▼                                                                   │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  CAMPAIGN INGESTION (campaign-ingester.ts)              │          │
-│  │  Pull 6 months of:                                     │          │
-│  │  • Creative assets (images, videos)                    │          │
-│  │  • Ad copy text                                        │          │
-│  │  • Targeting parameters                                │          │
-│  │  • Performance metrics (CTR, CPA, ROAS, impressions)   │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  CISE builds Focus Group Data Pack (~3 hrs automated)   │         │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  RETROACTIVE RUN (retroactive-predictor.ts)             │         │
-│  │  Every historical creative through:                     │         │
-│  │  Stage 1 (concept extraction) + Stage 2 (asset analysis)│        │
-│  │  Each gets a predicted composite score                  │         │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  ACCURACY TRACKING (accuracy-tracker.ts)                │         │
-│  │  Correlation: predicted scores vs actual ROAS/CPA/CTR   │        │
-│  │  Metric: Spearman ρ (target ≥ 0.35 launch, ≥ 0.50 90d)│         │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  CALIBRATION LOOP (calibration-loop.ts)                 │         │
-│  │  Auto-adjusts: persona weights, model weights,          │         │
-│  │  CPS/EPS ratio, format scoring parameters               │         │
-│  │  + Self-competition detection (self-competition.ts)      │        │
-│  └───────────────────────────────────────────────────────┘          │
-│                                                                      │
-│  Accuracy Disclosure (transparent):                                  │
-│  "Current accuracy: 63%. With 3 months of your data, expect 72%."   │
-└─────────────────────────────────────────────────────────────────────┘
-```
+### 3. Analysis
 
-### Flow 5: GTM Sequencing (PRD Gap 4 continued)
+Each organic post can be sent through 10 analysis engines:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    GO-TO-MARKET SEQUENCE                              │
-│                                                                      │
-│  Phase 1 (Months 1-3): Intelligence-Led                              │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  CISE Intelligence Reports (standalone product)         │          │
-│  │  • Focus Group Packs per category                       │          │
-│  │  • Pain point rankings, desire themes, triggers         │          │
-│  │  • Competitive intelligence                             │          │
-│  │  Pricing: ₹10,000/mo                                   │          │
-│  │  Purpose: Proves data quality, builds relationship      │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │ customer trust earned                         │
-│                      ▼                                               │
-│  Phase 2 (Months 3-6): Shadow Prediction                             │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  CISE + Shadow Mode prediction reports                  │          │
-│  │  • Retroactive predictions on their historical campaigns │         │
-│  │  • Accuracy report with transparent Spearman ρ          │         │
-│  │  Pricing: ₹25,000/mo                                   │          │
-│  │  Purpose: Proves prediction accuracy, gets calibration  │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │ prediction accuracy ≥70%                      │
-│                      ▼                                               │
-│  Phase 3 (Months 6+): Full Strategy Engine                           │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  Complete Creative Strategy Engine                      │          │
-│  │  • TAFP Matrix generation                               │          │
-│  │  • Brief cards + creative generation                    │          │
-│  │  • Ongoing recommendations                              │          │
-│  │  Pricing: ₹40,000-75,000/mo                            │          │
-│  │  Purpose: Full product with proven accuracy              │         │
-│  └───────────────────────────────────────────────────────┘          │
-└─────────────────────────────────────────────────────────────────────┘
-```
+1. `dna`
+2. `velocity`
+3. `contagion`
+4. `sound`
+5. `decay`
+6. `sentiment`
+7. `hook`
+8. `geo`
+9. `hashtag`
+10. `timing`
 
-### Flow 6: Creative Strategy Engine Output (PRD Gap 5)
+Persistence is split across two layers:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│              CREATIVE STRATEGY ENGINE OUTPUTS                        │
-│                                                                      │
-│  Input: Brand + Category                                             │
-│  │                                                                   │
-│  ▼                                                                   │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  OUTPUT 1: Prioritized TAFP Matrix                      │          │
-│  │  Theme × Angle × Format × Persona grid                 │          │
-│  │  Each cell: composite score, differentiation flags,     │          │
-│  │  production approach, estimated cost/effort              │         │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  OUTPUT 2: Angle Brief Cards                            │          │
-│  │  Per-angle executable creative briefs:                  │          │
-│  │  • Headline, body copy, CTA                             │          │
-│  │  • Visual direction + color palette                     │          │
-│  │  • Music mood + voiceover tone                          │          │
-│  │  • Target persona profile                               │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  OUTPUT 3: Production Priority Queue                    │          │
-│  │  Ranked by: score × urgency × efficiency × diversity    │          │
-│  │  "Make this first, then this, then this"                │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼ Production + Launch                           │
-│                      │                                               │
-│                      ▼ Real performance data flows back              │
-│                      │                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  OUTPUT 4: Ongoing Recommendations                      │          │
-│  │  • 🟢 Double-down alerts (high performers)              │          │
-│  │  • 🔴 Kill alerts (underperformers)                     │          │
-│  │  • 🟡 New opportunity alerts (market shifts)            │          │
-│  │  • Budget reallocation suggestions                      │          │
-│  │  • Creative fatigue predictions                         │          │
-│  └───────────────────────────────────────────────────────┘          │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- generic analysis status/results in `organic_viral_post_analyses`
+- dedicated normalized tables for the 9 specialized analytics datasets listed below
 
-### Flow 7: Complete Data Flow (CISE → Persona → Evaluation)
+The dashboard then reads the aggregated post + analysis state through the Worker API.
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    END-TO-END DATA FLOW                               │
-│                                                                      │
-│  CISE Scraped Data                                                   │
-│  (reviews, Reddit, YouTube, Quora, Meta AdLib, Ad Reception)         │
-│  │                                                                   │
-│  │  ⚠️ Self-selected vocal minority bias identified                  │
-│  │  (70%+ male, 20-35, urban, English-literate)                      │
-│  │                                                                   │
-│  ▼                                                                   │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  Demographic Calibration Layer                          │          │
-│  │  HCES (spending power) + TGI (media) + TRAI (device)   │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  Weighted Persona Jury Generated                        │          │
-│  │  Reflects ACTUAL buyer demographics:                    │          │
-│  │  • Tier-3 mother who WhatsApp-forward shops             │          │
-│  │  • 55-yo father who clicks YouTube mid-rolls            │          │
-│  │  • College student in Indore (Flipkart sale buyer)      │          │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌───────────────────────────────────────────────────────┐          │
-│  │  Each Persona Gets:                                     │          │
-│  │  ├─ Product Intelligence (what people think about products)│       │
-│  │  ├─ Ad Reception Intelligence (how people react to ads) │         │
-│  │  ├─ Demographic Attributes (income, media, device)      │         │
-│  │  └─ Cultural Context (language, festivals, regional)    │         │
-│  └───────────────────┬───────────────────────────────────┘          │
-│                      │                                               │
-│                      ▼                                               │
-│  Persona evaluates ad concept or finished asset                      │
-│  → Multi-model jury consensus → Composite score                      │
-│  → Strategy matrix ranked → Brief cards generated                    │
-│  → Creative assets produced → Shadow validates                       │
-│  → Calibration loop improves → Accuracy increases over time          │
-└─────────────────────────────────────────────────────────────────────┘
-```
+High-signal code paths:
 
----
+- `packages/api/src/routes/organic-viral.ts`
+- `packages/api/src/db/viral-analytics.ts`
+- `packages/dashboard/src/lib/organic-viral-api.ts`
 
-## v1.3 Stack Summary (from PRD)
+### 4. Scheduling and Cron
 
-| Layer | Components | Status |
-|-------|-----------|--------|
-| **Data** | HCES parser, TRAI parser, RBI parser, Kantar TGI adapter, ETL orchestrator | ✅ Implemented |
-| **CISE** | 8 scrapers (Amazon, Flipkart, Reddit, YouTube, Quora, Twitter, ShareChat, Meta), LLM extraction, Pack builder | ✅ Implemented |
-| **Ad Reception** | YouTube ad analyzer, Reddit ad analyzer, Cross-platform analyzer | ✅ Implemented |
-| **Personas** | Generator, Calibrator, Jury manager, Weighting, Multilingual (8 langs) | ✅ Implemented |
-| **Strategy** | Theme extractor, Angle generator, Format recommender, Matrix builder, LLM jury | ✅ Implemented |
-| **Prediction** | Concept predictor, Percentile gate, Execution predictor (vision), YouTube predictor, Brief generator, Session orchestrator | ✅ Implemented |
-| **Shadow** | Campaign ingester, CSV importer, Retroactive predictor, Accuracy tracker, Calibration loop, Self-competition detector | ✅ Implemented |
-| **Recommendation** | Anomaly detection, Creative fatigue, Budget reallocation | ✅ Implemented |
-| **Creative** | AI copy/image/video/carousel generation, Festival adaptation, A/B variants | ✅ Implemented |
-| **Compliance** | DPDP linter, Consent management | ✅ Implemented |
-| **Billing** | Credit system | ✅ Implemented |
-| **Monitoring** | Sentry, Performance middleware | ✅ Implemented |
+The current codebase has two different schedulers:
+
+- Cloudflare Worker cron: weekly, every Monday at `06:00 UTC` (`packages/api/wrangler.toml`)
+- local/external enrichment scheduling: the repo contains the enrichment CLI and cron-oriented endpoints, but no hourly Cloudflare enrichment cron is defined in `wrangler.toml`
+
+The weekly Worker cron currently triggers scan orchestration and cleanup, but actual Facebook scraping is still delegated to the local scraper agent.
+
+Related code:
+
+- `packages/api/src/index.ts`
+- `packages/api/src/routes/organic-viral.ts` (`/cron/analyze-new`)
+- `packages/scraper/src/enrichment-worker.ts`
+
+## Current Data Model
+
+The current codebase centers on 32 core application tables across D1 and Hyperdrive-backed Postgres. This is the set reflected in the active API/data-access layer and the organic viral workflow. The repo also contains a few legacy/schema-only definitions outside this core set; those are called out separately at the end of this section.
+
+### D1 Operational Tables
+
+| Table | Purpose |
+| --- | --- |
+| `organizations` | top-level org record and plan metadata |
+| `brands` | org-scoped brands and category metadata |
+| `strategy_sessions` | strategy run metadata and status |
+| `shadow_campaigns` | imported campaign data for shadow mode |
+| `credit_transactions` | billing and credit ledger |
+| `cise_packs` | D1-side CISE pack control record |
+| `cise_sources` | D1-side raw CISE source metadata |
+| `cise_extractions` | D1-side extracted CISE payloads |
+| `cise_jobs` | D1 queue/status table for CISE jobs |
+| `organic_viral_rate_limits` | per-org daily scan counters |
+| `organic_viral_scan_queue` | pending/completed scan work for the local scraper |
+| `organic_viral_crawl_jobs` | crawl fan-out progress and instance tracking |
+
+### Hyperdrive-backed Postgres Tables
+
+| Table | Purpose |
+| --- | --- |
+| `demographic_hces` | HCES demographic and spend data |
+| `demographic_telecom` | telecom and connectivity data |
+| `demographic_rbi_confidence` | RBI consumer confidence data |
+| `persona_configs` | generated/calibrated persona definitions |
+| `predictions` | concept/execution prediction results |
+| `focus_group_packs` | compiled intelligence packs used downstream |
+| `category_format_preferences` | ad-reception format preference rollups |
+| `monitored_fb_pages` | pages being tracked for organic viral scans |
+| `fb_organic_posts` | normalized Facebook posts plus enrichment fields |
+| `organic_viral_post_analyses` | generic per-post analysis state/results |
+| `organic_viral_scans` | weekly/on-demand scan runs |
+| `algo_timing` | org/page timing heatmaps and golden windows |
+| `viral_dna` | per-post narrative/emotion/hook decomposition |
+| `velocity_snapshots` | early and follow-on velocity points over time |
+| `sound_genome` | audio lineage and metadata |
+| `engagement_snapshots` | reactions/comments/shares/views snapshots |
+| `comment_sentiment` | sentiment distribution and theme summaries |
+| `hook_patterns` | classified hook structures and start offsets |
+| `geo_arbitrage` | region/language arbitrage opportunities |
+| `hashtag_velocity` | hashtag trend velocity over time |
+
+## Important Table Details
+
+### `monitored_fb_pages`
+
+Primary page registry for the organic viral system.
+
+Important fields:
+
+- `page_url`
+- `page_name`
+- `page_category`
+- `follower_count`
+- `status`
+- `error_count`
+- `last_scan_at`
+- `last_scan_post_count`
+
+### `fb_organic_posts`
+
+Primary content table for Facebook posts. This table now carries both scrape and enrichment state.
+
+Important fields:
+
+- identifiers: `id`, `org_id`, `page_id`, `fb_post_id`, `post_url`
+- content: `post_type`, `caption`
+- engagement: `likes_count`, `views_count`, `comments_count`, `shares_count`, `raw_engagement`, `viral_score`
+- media: `thumbnail_url`, `r2_thumbnail_key`, `media_type`, `media_url`, `r2_video_key`, `r2_original_key`, `media_width`, `media_height`, `video_duration_sec`
+- enrichment: `enrichment_status`, `enriched_at`
+- timing: `posted_at`, `scraped_at`, `scan_id`
+- dedupe/contagion support: `perceptual_hash`
+
+### `organic_viral_scans`
+
+Tracks weekly and on-demand scan runs.
+
+Important fields:
+
+- `scan_type`
+- `status`
+- `pages_scanned`
+- `new_posts_found`
+- `viral_posts_found`
+- `viral_threshold`
+- `started_at`
+- `completed_at`
+- `error`
+
+## Viral Analytics Tables
+
+These are the 9 specialized analytics tables introduced for the viral analytics engine. They sit beside `organic_viral_post_analyses`, which stores generic per-analysis status/results.
+
+| Table | What it stores |
+| --- | --- |
+| `viral_dna` | `primary_emotion`, `hook_style`, `payoff_style`, `story_arc`, `cta_style`, novelty/retention scoring, and freeform metadata |
+| `velocity_snapshots` | time-series velocity points such as `minutes_since_publish`, `views_count`, `likes_count`, `comments_count`, `shares_count`, `saves_count`, and `velocity_score` |
+| `sound_genome` | audio identity including `sound_name`, `sound_creator`, `sound_url`, `sound_type`, `bpm`, `duration_sec`, `is_original_audio`, `usage_count`, and metadata |
+| `engagement_snapshots` | periodic engagement captures including reactions, comments, shares, saves, views, and computed engagement rate |
+| `comment_sentiment` | positive/neutral/negative ratios, aggregate sentiment score, sample size, and top positive/negative themes |
+| `hook_patterns` | hook classification with `pattern_type`, `hook_text`, start/duration offsets, `visual_device`, and `strength_score` |
+| `geo_arbitrage` | region and language expansion signals including `engagement_lift`, `cpm_efficiency`, `demand_index`, and `audience_fit` |
+| `hashtag_velocity` | per-hashtag snapshots with usage count, views, rank position, and velocity score |
+| `algo_timing` | timing heatmaps and posting windows; current runtime code uses the org/page snapshot form rather than the older per-post version still present in legacy schema files |
+
+## Analysis Engine Mapping
+
+The 10 analysis engines do not map 1:1 to 10 dedicated tables:
+
+- `dna` -> `viral_dna`
+- `velocity` -> `velocity_snapshots`
+- `sound` -> `sound_genome`
+- `sentiment` -> `comment_sentiment`
+- `hook` -> `hook_patterns`
+- `geo` -> `geo_arbitrage`
+- `hashtag` -> `hashtag_velocity`
+- `timing` -> `algo_timing`
+- `contagion` -> `organic_viral_post_analyses` JSON result
+- `decay` -> `organic_viral_post_analyses` JSON result
+
+## Code-Level Notes and Drift
+
+There are a few important architecture mismatches visible in the repo:
+
+- file and env names still say `Neon`, but the Worker already prefers Hyperdrive-backed Postgres
+- `packages/api/migrations/` contains D1 migrations plus a Postgres-oriented `0003_viral_analytics.sql`; treat that directory as mixed historical state, not a pure D1 truth source
+- `infra/neon-schema.sql` still contains older/superseded definitions, including an older `algo_timing` shape
+- the weekly Cloudflare cron is implemented; enrichment scheduling is external/local, not an in-repo hourly Worker cron
+
+### Legacy or Parked Schema Definitions
+
+These exist in the repo but are not on the main runtime path described above:
+
+- `category_ad_fatigue`
+- `category_format_durability`
+- `creative_embeddings`
+- `shadow_calibration`
+- `organic_viral_scan_jobs`
+
+## Source Files Used For This Document
+
+- `packages/api/wrangler.toml`
+- `packages/dashboard/wrangler.toml`
+- `packages/api/src/index.ts`
+- `packages/api/src/routes/organic-viral.ts`
+- `packages/api/src/routes/media-upload.ts`
+- `packages/api/src/routes/batch-scan.ts`
+- `packages/api/src/routes/crawl-status.ts`
+- `packages/api/src/db/neon.ts`
+- `packages/api/src/db/viral-analytics.ts`
+- `packages/api/src/db/d1.ts`
+- `packages/api/migrations/*.sql`
+- `packages/scraper/src/fb-page-scraper.ts`
+- `packages/scraper/src/enrichment-worker.ts`
+- `infra/neon-schema.sql`
