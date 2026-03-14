@@ -44,6 +44,53 @@ app.get('/media/:orgId/:pageId/:postId/:filename', async (c) => {
   const key = `organic-viral/${orgId}/${pageId}/${postId}/${filename}`;
 
   try {
+    const contentType = getContentType(filename);
+    const isVideo = contentType.startsWith('video/');
+
+    // Handle range requests (critical for video seeking/scrubbing)
+    const rangeHeader = c.req.header('Range');
+    if (rangeHeader && isVideo) {
+      // First get the object metadata to know the full size
+      const headObj = await c.env.SYNTHETICA_ASSETS.head(key);
+      if (!headObj) {
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Not found',
+        }, 404);
+      }
+
+      const totalSize = headObj.size;
+      const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
+      if (match && totalSize) {
+        const start = parseInt(match[1]!, 10);
+        const end = match[2] ? Math.min(parseInt(match[2], 10), totalSize - 1) : totalSize - 1;
+        const chunkSize = end - start + 1;
+
+        const rangeObj = await c.env.SYNTHETICA_ASSETS.get(key, {
+          range: { offset: start, length: chunkSize },
+        });
+
+        if (!rangeObj) {
+          return c.json<ApiResponse<never>>({
+            success: false,
+            error: 'Range not satisfiable',
+          }, 416);
+        }
+
+        const headers = new Headers();
+        headers.set('Content-Type', contentType);
+        headers.set('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+        headers.set('Content-Length', String(chunkSize));
+        headers.set('Accept-Ranges', 'bytes');
+        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+
+        return new Response(rangeObj.body, {
+          status: 206,
+          headers,
+        });
+      }
+    }
+
     const obj = await c.env.SYNTHETICA_ASSETS.get(key);
 
     if (!obj) {
@@ -54,8 +101,9 @@ app.get('/media/:orgId/:pageId/:postId/:filename', async (c) => {
     }
 
     const headers = new Headers();
-    headers.set('Content-Type', getContentType(filename));
-    headers.set('Cache-Control', 'public, max-age=86400');
+    headers.set('Content-Type', contentType);
+    headers.set('Cache-Control', isVideo ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
+    headers.set('Accept-Ranges', 'bytes');
 
     if (obj.httpEtag) {
       headers.set('ETag', obj.httpEtag);

@@ -134,7 +134,20 @@ function createSql(env: HonoEnv['Bindings']): NeonQueryFunction<false, false> {
   return neon(getNeonUrl(env));
 }
 
-function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost {
+/**
+ * Convert an R2 key like "organic-viral/orgId/pageId/postId/video.mp4"
+ * into the serving URL "/api/v1/organic-viral/media/orgId/pageId/postId/video.mp4"
+ */
+function r2KeyToMediaUrl(r2Key: string | null): string | null {
+  if (!r2Key) return null;
+  const prefix = 'organic-viral/';
+  if (!r2Key.startsWith(prefix)) return null;
+  const path = r2Key.slice(prefix.length);
+  return `/api/v1/organic-viral/media/${path}`;
+}
+
+function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
+  const r2VideoKey = toNullableString(row['r2_video_key']);
   return {
     id: toNumber(row['id']),
     orgId: String(row['org_id']),
@@ -151,6 +164,15 @@ function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost {
     videoDurationSec: toNullableNumber(row['video_duration_sec']),
     thumbnailUrl: toNullableString(row['thumbnail_url']),
     r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
+    mediaType: (row['media_type'] as FBOrganicPost['mediaType']) ?? null,
+    mediaUrl: toNullableString(row['media_url']),
+    r2VideoKey,
+    r2VideoUrl: r2KeyToMediaUrl(r2VideoKey),
+    r2OriginalKey: toNullableString(row['r2_original_key']),
+    mediaWidth: toNullableNumber(row['media_width']),
+    mediaHeight: toNullableNumber(row['media_height']),
+    enrichmentStatus: (String(row['enrichment_status'] ?? 'pending')) as FBOrganicPost['enrichmentStatus'],
+    enrichedAt: toNullableString(row['enriched_at']),
     postedAt: toNullableString(row['posted_at']),
     scrapedAt: String(row['scraped_at']),
     scanId: toNullableString(row['scan_id']),
