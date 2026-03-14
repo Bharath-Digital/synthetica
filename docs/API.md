@@ -1093,6 +1093,804 @@ Upload an asset to R2 storage.
 
 ---
 
+## Organic Viral Analytics
+
+Base path: `/api/v1/organic-viral`
+
+All endpoints in this section require Bearer authentication, including `/api/v1/organic-viral/health`. The only public route under the same prefix is media serving, which is implemented in a different route module.
+
+### Endpoint Inventory
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/api/v1/organic-viral/pages` | Add a monitored Facebook page |
+| `GET` | `/api/v1/organic-viral/pages` | List monitored pages for the authenticated org |
+| `GET` | `/api/v1/organic-viral/pages/:id` | Get a single monitored page |
+| `DELETE` | `/api/v1/organic-viral/pages/:id` | Remove a monitored page |
+| `POST` | `/api/v1/organic-viral/posts/ingest` | Ingest post URLs from the scraper flow |
+| `GET` | `/api/v1/organic-viral/posts` | List posts with filters and pagination |
+| `GET` | `/api/v1/organic-viral/posts/:id` | Get one post |
+| `POST` | `/api/v1/organic-viral/posts/:id/dna` | Viral DNA Extractor |
+| `POST` | `/api/v1/organic-viral/posts/:id/velocity` | Pre-Viral Radar |
+| `GET` | `/api/v1/organic-viral/posts/:id/contagion` | Cross-Platform Contagion Map |
+| `POST` | `/api/v1/organic-viral/posts/:id/sound-genome` | Sound Genome Tagger |
+| `GET` | `/api/v1/organic-viral/posts/:id/decay` | Engagement Decay Half-Life |
+| `POST` | `/api/v1/organic-viral/posts/:id/sentiment` | Comment Sentiment Swarm |
+| `POST` | `/api/v1/organic-viral/posts/:id/hook-pattern` | Hook Pattern Matcher |
+| `GET` | `/api/v1/organic-viral/posts/:id/geo-arbitrage` | Geo-Arbitrage Detector |
+| `POST` | `/api/v1/organic-viral/posts/:id/enrich` | Persist media enrichment from a worker |
+| `POST` | `/api/v1/organic-viral/posts/:id/analyze-all` | Run all synthetic analyses for one post |
+| `POST` | `/api/v1/organic-viral/batch-analyze` | Run synthetic analyses for multiple posts |
+| `POST` | `/api/v1/organic-viral/cron/analyze-new` | Cron helper for unanalyzed posts |
+| `POST` | `/api/v1/organic-viral/scan` | Trigger an on-demand scan |
+| `GET` | `/api/v1/organic-viral/scans` | List scan history |
+| `POST` | `/api/v1/organic-viral/posts/ingest-screenshot` | Ingest a post from a screenshot |
+| `GET` | `/api/v1/organic-viral/highlights` | Get top viral highlights |
+| `GET` | `/api/v1/organic-viral/hashtags/velocity` | Hashtag Velocity Tracker |
+| `POST` | `/api/v1/organic-viral/hashtags/velocity/snapshot` | Snapshot hashtag velocity |
+| `GET` | `/api/v1/organic-viral/timing/optimal` | Algorithmic Slot Timing |
+| `POST` | `/api/v1/organic-viral/cleanup` | Admin cleanup for old posts/scans |
+| `GET` | `/api/v1/organic-viral/health` | Health check for scraper + OG extraction |
+| `POST` | `/api/v1/organic-viral/pages/:id/reactivate` | Reactivate a paused/error page |
+
+### Shared Organic Viral Types
+
+```typescript
+import type {
+  ApiResponse,
+  CommentSentimentAnalysis,
+  FBOrganicPost,
+  GeoArbitrageAnalysis,
+  HashtagVelocityMetric,
+  HookPatternAnalysis,
+  MonitoredFBPage,
+  OrganicViralDecayAnalysis,
+  OrganicViralKeyframe,
+  OrganicViralTimingSnapshot,
+  OrganicViralVelocityRadar,
+  PaginatedResponse,
+  SoundGenome,
+  ViralDNA,
+} from '@synthetica/shared';
+
+interface OrganicViralScanRecord {
+  id: string;
+  orgId: string;
+  scanType: string; // runtime currently emits "manual" for on-demand/manual jobs
+  status: string;
+  pagesScanned: number;
+  newPostsFound: number;
+  viralPostsFound: number;
+  viralThreshold: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+interface ContagionTimelineEntry {
+  postId: number;
+  pageId: string;
+  pageName: string | null;
+  platform: string;
+  postUrl: string;
+  postType: string;
+  caption: string | null;
+  postedAt: string | null;
+  detectedAt: string;
+  viralScore: number;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  hammingDistance: number;
+  isSource: boolean;
+}
+
+interface PlatformMigrationEntry {
+  platform: string;
+  firstSeenAt: string;
+  latestSeenAt: string;
+  postCount: number;
+  pageNames: string[];
+  postIds: number[];
+}
+
+interface ContagionMap {
+  perceptualHash: string | null;
+  hammingThreshold: number;
+  mirrorsCount: number;
+  firstSeenAt: string | null;
+  latestSeenAt: string | null;
+  platforms: string[];
+  platformMigrationTimeline: PlatformMigrationEntry[];
+  timeline: ContagionTimelineEntry[];
+}
+
+interface PostContagionResponse {
+  post: FBOrganicPost;
+  contagion_map: ContagionMap;
+}
+
+interface OrganicViralCommentSentiment extends CommentSentimentAnalysis {
+  id: string;
+  postId: number;
+  orgId: string;
+  pageId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type OrganicViralAnalysisName =
+  | 'dna'
+  | 'velocity'
+  | 'contagion'
+  | 'sound'
+  | 'decay'
+  | 'sentiment'
+  | 'hook'
+  | 'geo'
+  | 'hashtag'
+  | 'timing';
+
+interface OrganicViralAnalysisResult {
+  analysis: OrganicViralAnalysisName;
+  score: number;
+  summary: string;
+  data: Record<string, unknown>;
+  analyzedAt: string;
+}
+
+interface OrganicViralAnalysisFailure {
+  analysis: OrganicViralAnalysisName;
+  error: string;
+}
+
+interface OrganicViralPostAnalysisResponse {
+  postId: number;
+  completed: number;
+  failed: number;
+  analyses: Partial<Record<OrganicViralAnalysisName, OrganicViralAnalysisResult>>;
+  errors: OrganicViralAnalysisFailure[];
+}
+
+interface ScreenshotExtractedData {
+  pageName: string;
+  caption: string;
+  likes: number;
+  comments: number;
+  shares: number;
+  postType: string;
+  postedAgo: string;
+}
+
+interface ScreenshotIngestResponse {
+  extracted: ScreenshotExtractedData;
+  page: {
+    id: string;
+    pageName: string | null;
+    pageUrl: string;
+    isNew: boolean;
+  };
+  post: FBOrganicPost;
+}
+
+interface CleanupResponse {
+  expiredPosts: number;
+  oldScans: number;
+  cappedPosts: number;
+}
+
+interface PageStatusUpdate {
+  pageId: string;
+  previousStatus: string;
+  newStatus: string;
+  reason: string;
+  errorCount: number;
+}
+
+interface ScraperHealthStatus {
+  status: 'healthy' | 'degraded' | 'down';
+  lastCheckAt: string;
+  scraperEndpointReachable: boolean;
+  ogTagExtractionWorking: boolean;
+  details: string;
+  responseTimeMs: number;
+}
+```
+
+### POST /api/v1/organic-viral/pages
+
+Adds a monitored Facebook page for the authenticated org.
+
+**Request Body:**
+```typescript
+interface CreatePageBody {
+  pageUrl: string;
+  pageName?: string;
+  pageCategory?: string;
+}
+```
+
+**Behavior:**
+- `pageUrl` is required, must be a valid absolute URL, and must be a Facebook URL (`facebook.com`, `m.facebook.com`, or `fb.watch`).
+- `pageName` and `pageCategory`, when provided, must be non-empty strings.
+- The URL is normalized before storage.
+
+**Response:** `201 Created`
+```typescript
+ApiResponse<MonitoredFBPage>
+```
+
+### GET /api/v1/organic-viral/pages
+
+Lists all monitored pages for the authenticated org.
+
+**Response:**
+```typescript
+ApiResponse<MonitoredFBPage[]>
+```
+
+### GET /api/v1/organic-viral/pages/:id
+
+Returns one monitored page.
+
+**Path Params:**
+```typescript
+interface PagePathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<MonitoredFBPage>
+```
+
+### DELETE /api/v1/organic-viral/pages/:id
+
+Removes a monitored page owned by the current org.
+
+**Path Params:**
+```typescript
+interface PagePathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<{
+  id: string;
+  deleted: true;
+}>
+```
+
+### POST /api/v1/organic-viral/posts/ingest
+
+Ingests one or more Facebook post URLs. If `pageId` is omitted, the handler attempts to detect or auto-create the monitored page and falls back to an `Imported Reels (auto)` catch-all page when needed.
+
+**Request Body:**
+```typescript
+interface IngestPostsBody {
+  urls: string[];
+  pageId?: string;
+}
+```
+
+**Behavior:**
+- `urls` must be a non-empty array of valid absolute Facebook URLs.
+- `pageId`, when supplied, must belong to the authenticated org.
+- The route creates a queued scan record and then runs ingestion immediately.
+
+**Response:**
+```typescript
+ApiResponse<{
+  ingestionId: string;
+  pageId?: string;
+  detectedPages: Array<{
+    pageUrl: string;
+    pageId: string;
+  }>;
+  ingested: number;
+  failed: number;
+  posts: FBOrganicPost[];
+}>
+```
+
+### GET /api/v1/organic-viral/posts
+
+Lists posts for the org, optionally scoped to a monitored page.
+
+**Query Params:**
+```typescript
+interface OrganicViralPostsQuery {
+  page?: number; // default 1
+  limit?: number; // default DEFAULT_PAGE_SIZE, capped at MAX_PAGE_SIZE
+  sortBy?: 'postedAt' | 'viralScore' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
+  postType?: 'post' | 'reel' | 'video' | 'image' | 'carousel' | 'text';
+  pageId?: string;
+  minViralScore?: number;
+  dateFrom?: string; // any Date.parse-compatible string
+  dateTo?: string;   // any Date.parse-compatible string
+}
+```
+
+**Notes:**
+- `page` and `limit` must be positive integers.
+- `dateFrom` must be earlier than or equal to `dateTo`.
+- If `pageId` is provided, it must exist and belong to the current org.
+- The query validator accepts `postType=image` and `postType=post`, while stored posts are returned as `FBOrganicPost['postType']`.
+
+**Response:**
+```typescript
+PaginatedResponse<FBOrganicPost>
+```
+
+### GET /api/v1/organic-viral/posts/:id
+
+Returns one post by ID.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<FBOrganicPost>
+```
+
+### POST /api/v1/organic-viral/posts/:id/dna
+
+Viral DNA Extractor. Returns a stored DNA analysis if one exists; otherwise it runs a new LLM analysis, stores it, and returns the stored record.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<ViralDNA>
+```
+
+### POST /api/v1/organic-viral/posts/:id/velocity
+
+Pre-Viral Radar. Captures a velocity snapshot for the post and returns the computed radar output.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Request Body:**
+```typescript
+interface PostVelocityBody {
+  likesCount?: number;
+  viewsCount?: number;
+}
+```
+
+**Behavior:**
+- Empty or missing JSON body is allowed.
+- Provided counts must be non-negative finite numbers.
+- If `viewsCount` is absent or `<= 0`, the route estimates views from other engagement signals.
+- When counts are supplied, the post record is updated before the snapshot is stored.
+
+**Response:**
+```typescript
+ApiResponse<OrganicViralVelocityRadar>
+```
+
+### GET /api/v1/organic-viral/posts/:id/contagion
+
+Cross-Platform Contagion Map. Computes or reuses a perceptual hash for the source post thumbnail, finds similar posts in the same org, and returns a contagion map ordered by detection time.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<PostContagionResponse>
+```
+
+### POST /api/v1/organic-viral/posts/:id/sound-genome
+
+Sound Genome Tagger. Returns a stored sound genome if present; otherwise analyzes audio metadata for the post, stores it, and returns the stored result.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<SoundGenome>
+```
+
+### GET /api/v1/organic-viral/posts/:id/decay
+
+Engagement Decay Half-Life. Loads stored engagement snapshots for the post, creates an initial snapshot if none exist yet, then fits a decay curve and returns half-life metrics.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<OrganicViralDecayAnalysis>
+```
+
+### POST /api/v1/organic-viral/posts/:id/sentiment
+
+Comment Sentiment Swarm. Returns cached sentiment by default, or fetches public comments and re-runs analysis when `force` is `true`.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Request Body:**
+```typescript
+interface PostSentimentBody {
+  force?: boolean;
+}
+```
+
+**Behavior:**
+- JSON body is optional, but if present it must be valid JSON.
+- Returns cached sentiment when available and `force !== true`.
+- Fetches up to the scraper-backed public comments sample, analyzes it, stores summary ratios/themes, and returns a full response payload.
+- Returns `422` when no public comments are available or comments cannot be fetched.
+
+**Response:**
+```typescript
+ApiResponse<OrganicViralCommentSentiment>
+```
+
+### POST /api/v1/organic-viral/posts/:id/hook-pattern
+
+Hook Pattern Matcher. Returns a stored hook pattern when no override input is supplied and a stored record exists; otherwise it runs a new LLM classification on the opening hook.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Request Body:**
+```typescript
+interface HookPatternBody {
+  caption?: string | null;
+  keyframes?: OrganicViralKeyframe[];
+}
+```
+
+**Behavior:**
+- Empty body is allowed.
+- `caption` must be a string or `null` when provided.
+- `keyframes` must be an array when provided.
+- At least one of caption, keyframes, or the stored thumbnail must be available for analysis.
+
+**Response:**
+```typescript
+ApiResponse<HookPatternAnalysis>
+```
+
+### GET /api/v1/organic-viral/posts/:id/geo-arbitrage
+
+Geo-Arbitrage Detector. Returns a stored geo-arbitrage analysis when present; otherwise computes one from the post and page metadata, stores the top opportunity, and returns the computed result.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<GeoArbitrageAnalysis>
+```
+
+### POST /api/v1/organic-viral/posts/:id/enrich
+
+Accepts enrichment output from a local worker and updates media-related fields on the post.
+
+**Path Params:**
+```typescript
+interface PostPathParams {
+  id: string;
+}
+```
+
+**Request Body:**
+```typescript
+interface PostEnrichmentBody {
+  mediaType?: 'video' | 'image' | 'link' | 'carousel';
+  mediaUrl?: string | null;
+  r2VideoKey?: string | null;
+  r2OriginalKey?: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+}
+```
+
+**Behavior:**
+- At least one enrichment field is required.
+- `mediaUrl` must be an absolute URL or `null`.
+- `r2VideoKey` and `r2OriginalKey` must be non-empty strings or `null`.
+- `mediaWidth` and `mediaHeight` must be positive numbers or `null`.
+- On success, the route marks `enrichmentStatus` as `enriched` and sets `enrichedAt`.
+
+**Response:**
+```typescript
+ApiResponse<FBOrganicPost>
+```
+
+### POST /api/v1/organic-viral/posts/:id/analyze-all
+
+Runs all ten synthetic analyses tracked by the organic-viral analysis table for a single post: `dna`, `velocity`, `contagion`, `sound`, `decay`, `sentiment`, `hook`, `geo`, `hashtag`, and `timing`.
+
+**Path Params:**
+```typescript
+interface AnalyzeAllPathParams {
+  id: string; // must parse to a positive integer
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<OrganicViralPostAnalysisResponse>
+```
+
+### POST /api/v1/organic-viral/batch-analyze
+
+Runs the same synthetic analysis suite for multiple posts and returns per-post success or failure.
+
+**Request Body:**
+```typescript
+interface BatchAnalyzeBody {
+  postIds: Array<number | string>;
+}
+```
+
+**Behavior:**
+- `postIds` must be a non-empty array of positive integers or integer-like strings.
+- Duplicate IDs are deduplicated before processing.
+
+**Response:**
+```typescript
+ApiResponse<{
+  requested: number;
+  completed: number;
+  failed: number;
+  results: Array<
+    | {
+        postId: number;
+        status: 'fulfilled';
+        data: OrganicViralPostAnalysisResponse;
+      }
+    | {
+        postId: number;
+        status: 'rejected';
+        error: string;
+      }
+  >;
+}>
+```
+
+### POST /api/v1/organic-viral/cron/analyze-new
+
+Cron helper that finds posts missing one or more of the ten synthetic analyses and processes up to `20` of them.
+
+**Query Params / Body:**
+```typescript
+interface CronAnalyzeBody {
+  limit?: number;
+}
+```
+
+**Behavior:**
+- `limit` can be supplied either as a query param or JSON body field.
+- The effective limit defaults to `20` and is capped at `20`.
+- JSON body is optional; if present with `Content-Type: application/json`, it must be valid JSON.
+
+**Response:**
+```typescript
+ApiResponse<{
+  scanned: number;
+  completed: number;
+  failed: number;
+  results: Array<
+    | {
+        postId: number;
+        status: 'fulfilled';
+        data: OrganicViralPostAnalysisResponse;
+      }
+    | {
+        postId: number;
+        status: 'rejected';
+        error: string;
+      }
+  >;
+}>
+```
+
+### POST /api/v1/organic-viral/scan
+
+Triggers an on-demand scan for the authenticated org and returns the queued scan record immediately.
+
+**Behavior:**
+- No request body.
+- Rate limited per org. The route returns `429` when the daily limit is exceeded.
+- The actual scan runs asynchronously after the API response is returned.
+- Response headers:
+  - `X-RateLimit-Limit`
+  - `X-RateLimit-Remaining`
+  - `X-RateLimit-Reset`
+
+**Response:** `202 Accepted`
+```typescript
+ApiResponse<OrganicViralScanRecord>
+```
+
+### GET /api/v1/organic-viral/scans
+
+Lists historical scan records for the current org.
+
+**Response:**
+```typescript
+ApiResponse<OrganicViralScanRecord[]>
+```
+
+### POST /api/v1/organic-viral/posts/ingest-screenshot
+
+Ingests a post from a screenshot using AI vision extraction, auto-creates a monitored page if needed, creates a synthetic post record, and best-effort uploads the original screenshot to R2.
+
+**Request:** `multipart/form-data`
+
+**Form Data:**
+```typescript
+interface ScreenshotIngestFormData {
+  screenshot: File; // required image/*
+}
+```
+
+**Behavior:**
+- `screenshot` is required.
+- File type must start with `image/`.
+- Maximum file size is `10MB`.
+- Returns `422` if the AI extractor cannot read a page name from the image.
+
+**Response:**
+```typescript
+ApiResponse<ScreenshotIngestResponse>
+```
+
+### GET /api/v1/organic-viral/highlights
+
+Returns the top viral posts from the last 7 days for the current org.
+
+**Response:**
+```typescript
+ApiResponse<FBOrganicPost[]>
+```
+
+### GET /api/v1/organic-viral/hashtags/velocity
+
+Hashtag Velocity Tracker. Returns the latest computed hashtag velocity metrics for the org.
+
+**Query Params:**
+```typescript
+interface HashtagVelocityQuery {
+  limit?: number; // default 25
+}
+```
+
+**Behavior:**
+- `limit` must be a positive integer.
+- Result size is capped at `MAX_PAGE_SIZE`.
+
+**Response:**
+```typescript
+ApiResponse<HashtagVelocityMetric[]>
+```
+
+### POST /api/v1/organic-viral/hashtags/velocity/snapshot
+
+Persists a fresh hashtag velocity snapshot for the current org and returns the generated metrics.
+
+**Response:**
+```typescript
+ApiResponse<{
+  snapshotId: string;
+  hashtags: HashtagVelocityMetric[];
+}>
+```
+
+### GET /api/v1/organic-viral/timing/optimal
+
+Algorithmic Slot Timing. Returns a heatmap plus ranked golden windows for the org, optionally scoped to one monitored page.
+
+**Query Params:**
+```typescript
+interface TimingOptimalQuery {
+  pageId?: string;
+}
+```
+
+**Behavior:**
+- When `pageId` is provided, the page must exist and belong to the authenticated org.
+
+**Response:**
+```typescript
+ApiResponse<OrganicViralTimingSnapshot>
+```
+
+### POST /api/v1/organic-viral/cleanup
+
+Admin cleanup endpoint. Runs post TTL cleanup, old scan cleanup, and per-page post cap enforcement for the current org.
+
+**Access:**
+- Requires `user.role` to be `admin` or `owner`.
+
+**Response:**
+```typescript
+ApiResponse<CleanupResponse>
+```
+
+### GET /api/v1/organic-viral/health
+
+Health check for the organic viral scraping stack.
+
+**Behavior:**
+- Checks the external scraper endpoint and lightweight OG-tag extraction.
+- Returns `200` for `healthy` and `degraded`.
+- Returns `503` when the system is `down`.
+
+**Response:**
+```typescript
+ApiResponse<ScraperHealthStatus>
+```
+
+### POST /api/v1/organic-viral/pages/:id/reactivate
+
+Reactivates a monitored page in `paused` or `error` state by resetting status to `active` and clearing the error count.
+
+**Path Params:**
+```typescript
+interface PagePathParams {
+  id: string;
+}
+```
+
+**Response:**
+```typescript
+ApiResponse<PageStatusUpdate>
+```
+
+---
+
 ## Error Codes
 
 | Code | Description |
