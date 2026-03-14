@@ -345,12 +345,16 @@ export default function OrganicViralPage() {
   const [isTriggeringScan, setIsTriggeringScan] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
+  const [ingestMode, setIngestMode] = useState<'urls' | 'screenshots'>('urls');
   const [isIngesting, setIsIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const [ingestResult, setIngestResult] = useState<IngestResult | null>(null);
   const [screenshotResults, setScreenshotResults] = useState<ScreenshotIngestResult[]>([]);
+  const [screenshotErrors, setScreenshotErrors] = useState<string[]>([]);
   const [screenshotProcessing, setScreenshotProcessing] = useState(0);
   const [screenshotTotal, setScreenshotTotal] = useState(0);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [filePreviews, setFilePreviews] = useState<string[]>([]);
 
   const loadPages = useCallback(async () => {
     setPagesLoading(true);
@@ -864,16 +868,16 @@ export default function OrganicViralPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={isIngesting ? undefined : () => setIsIngestModalOpen(false)}
+            onClick={isIngesting ? undefined : () => { setIsIngestModalOpen(false); setSelectedFiles([]); setFilePreviews([]); }}
           />
-          <div className="relative mx-4 w-full max-w-lg surface p-6 shadow-[var(--shadow-lg)]">
-            <div className="mb-6 flex items-center justify-between">
+          <div className="relative mx-4 w-full max-w-xl surface p-6 shadow-[var(--shadow-lg)] max-h-[90vh] overflow-y-auto">
+            <div className="mb-5 flex items-center justify-between">
               <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
-                Bulk Ingest Reels & Posts
+                Add Reels & Posts
               </h2>
               <button
                 type="button"
-                onClick={() => setIsIngestModalOpen(false)}
+                onClick={() => { setIsIngestModalOpen(false); setSelectedFiles([]); setFilePreviews([]); }}
                 disabled={isIngesting}
                 className="rounded-lg p-2 transition-colors hover:bg-[var(--color-surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -883,201 +887,345 @@ export default function OrganicViralPage() {
               </button>
             </div>
 
-            {/* Screenshot Upload Section */}
-            <div className="mb-6">
-              <label className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
-                📸 Upload Screenshots
-              </label>
-              <div
-                className="relative rounded-xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-surface-1)] p-6 text-center transition-colors hover:border-[var(--color-primary)]"
-                onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-[var(--color-primary)]'); }}
-                onDragLeave={(e) => { e.currentTarget.classList.remove('border-[var(--color-primary)]'); }}
-                onDrop={async (e) => {
-                  e.preventDefault();
-                  e.currentTarget.classList.remove('border-[var(--color-primary)]');
-                  const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
-                  if (files.length === 0) return;
-                  setScreenshotTotal(files.length);
-                  setScreenshotProcessing(0);
-                  setScreenshotResults([]);
-                  setIngestError(null);
-                  setIsIngesting(true);
-                  const results: ScreenshotIngestResult[] = [];
-                  for (let i = 0; i < files.length; i++) {
-                    setScreenshotProcessing(i + 1);
-                    const res = await ingestScreenshot(files[i]);
-                    if (res.success) results.push(res.data);
-                  }
-                  setScreenshotResults(results);
-                  setIsIngesting(false);
-                  if (results.length > 0) { void loadPages(); void loadPosts(); }
-                }}
+            {/* Mode Tabs */}
+            <div className="mb-5 flex gap-1 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-1">
+              <button
+                type="button"
+                onClick={() => setIngestMode('urls')}
+                className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all ${
+                  ingestMode === 'urls'
+                    ? 'bg-[var(--color-primary)] text-white shadow-sm'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                }`}
               >
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  onChange={async (e) => {
-                    const files = Array.from(e.target.files || []);
-                    if (files.length === 0) return;
-                    setScreenshotTotal(files.length);
-                    setScreenshotProcessing(0);
-                    setScreenshotResults([]);
-                    setIngestError(null);
-                    setIsIngesting(true);
-                    const results: ScreenshotIngestResult[] = [];
-                    for (let i = 0; i < files.length; i++) {
-                      setScreenshotProcessing(i + 1);
-                      const res = await ingestScreenshot(files[i]);
-                      if (res.success) results.push(res.data);
-                    }
-                    setScreenshotResults(results);
-                    setIsIngesting(false);
-                    if (results.length > 0) { void loadPages(); void loadPosts(); }
-                  }}
-                />
-                {screenshotProcessing > 0 && isIngesting ? (
-                  <div className="text-sm text-[var(--color-text-secondary)]">
-                    <div className="mb-2 h-5 w-5 mx-auto animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
-                    Processing screenshot {screenshotProcessing}/{screenshotTotal}...
-                  </div>
-                ) : (
-                  <>
-                    <svg className="mx-auto h-10 w-10 text-[var(--color-text-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                      Drop screenshots here or click to upload
-                    </p>
-                    <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                      AI extracts page name, engagement & caption automatically
-                    </p>
-                  </>
-                )}
-              </div>
-
-              {screenshotResults.length > 0 ? (
-                <div className="mt-3 space-y-2">
-                  {screenshotResults.map((r, i) => (
-                    <div key={i} className="rounded-lg bg-[var(--color-success-subtle,#ecfdf5)] border border-[var(--color-success,#10b981)] p-3 text-sm">
-                      <p className="font-medium text-[var(--color-success,#10b981)]">
-                        ✅ {r.page.pageName || r.extracted.pageName}
-                        {r.page.isNew ? ' (new page added)' : ''}
-                      </p>
-                      <p className="mt-1 text-[var(--color-text-secondary)]">
-                        👍 {r.extracted.likes.toLocaleString()} · 💬 {r.extracted.comments.toLocaleString()} · 🔄 {r.extracted.shares.toLocaleString()}
-                      </p>
-                      {r.extracted.caption ? (
-                        <p className="mt-1 text-xs text-[var(--color-text-muted)] truncate">
-                          {r.extracted.caption.slice(0, 100)}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+                🔗 Paste URLs
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngestMode('screenshots')}
+                className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all ${
+                  ingestMode === 'screenshots'
+                    ? 'bg-[var(--color-primary)] text-white shadow-sm'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                📸 Upload Screenshots
+              </button>
             </div>
 
-            <div className="relative mb-6 flex items-center">
-              <div className="flex-grow border-t border-[var(--color-border-subtle)]"></div>
-              <span className="mx-4 flex-shrink text-xs text-[var(--color-text-muted)] uppercase">or paste URLs</span>
-              <div className="flex-grow border-t border-[var(--color-border-subtle)]"></div>
-            </div>
+            {/* URL Mode */}
+            {ingestMode === 'urls' ? (
+              <form onSubmit={async (e: FormEvent<HTMLFormElement>) => {
+                e.preventDefault();
+                setIngestError(null);
+                setIngestResult(null);
+                setIsIngesting(true);
 
-            <form onSubmit={async (e: FormEvent<HTMLFormElement>) => {
-              e.preventDefault();
-              setIngestError(null);
-              setIngestResult(null);
-              setIsIngesting(true);
+                const formData = new FormData(e.currentTarget);
+                const rawUrls = String(formData.get('urls') || '');
+                const urls = rawUrls
+                  .split(/[\n,]+/)
+                  .map((u) => u.trim().replace(/^<|>$/g, ''))
+                  .filter((u) => u.startsWith('http'));
 
-              const formData = new FormData(e.currentTarget);
-              const rawUrls = String(formData.get('urls') || '');
-              const urls = rawUrls
-                .split(/[\n,]+/)
-                .map((u) => u.trim())
-                .filter((u) => u.startsWith('http'));
+                if (urls.length === 0) {
+                  setIngestError('Please enter at least one valid URL');
+                  setIsIngesting(false);
+                  return;
+                }
 
-              if (urls.length === 0) {
-                setIngestError('Please enter at least one valid URL');
+                const response = await ingestPostUrls(urls);
+
+                if (response.success) {
+                  setIngestResult(response.data);
+                  void loadPages();
+                  void loadPosts();
+                } else {
+                  setIngestError(response.error || 'Ingestion failed');
+                }
+
                 setIsIngesting(false);
-                return;
-              }
-
-              const response = await ingestPostUrls(urls);
-
-              if (response.success) {
-                setIngestResult(response.data);
-                void loadPages();
-                void loadPosts();
-              } else {
-                setIngestError(response.error || 'Ingestion failed');
-              }
-
-              setIsIngesting(false);
-            }}>
-              <div className="mb-4">
-                <label htmlFor="urls" className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
-                  Facebook Reel / Post URLs
-                </label>
-                <textarea
-                  id="urls"
-                  name="urls"
-                  rows={5}
-                  placeholder={`https://www.facebook.com/reel/1412531767206466\nhttps://www.facebook.com/reel/1964087694451866\n...`}
-                  className="input font-mono text-sm"
-                  style={{ resize: 'vertical' }}
-                />
-                <p className="mt-2 text-xs text-[var(--color-text-muted)]">
-                  Pages are auto-detected and added to your monitored list.
-                </p>
-              </div>
-
-              {ingestError ? (
-                <div className="mb-4 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
-                  {ingestError}
-                </div>
-              ) : null}
-
-              {ingestResult ? (
-                <div className="mb-4 rounded-lg bg-[var(--color-success-subtle,#ecfdf5)] border border-[var(--color-success,#10b981)] p-4 text-sm">
-                  <p className="font-medium text-[var(--color-success,#10b981)]">
-                    ✅ Ingested {ingestResult.ingested} post{ingestResult.ingested !== 1 ? 's' : ''}
-                    {ingestResult.failed > 0 ? `, ${ingestResult.failed} failed` : ''}
+              }}>
+                <div className="mb-4">
+                  <label htmlFor="urls" className="mb-2 block text-sm font-medium text-[var(--color-text-secondary)]">
+                    Facebook Reel / Post URLs
+                  </label>
+                  <textarea
+                    id="urls"
+                    name="urls"
+                    rows={6}
+                    placeholder={`Paste one URL per line:\nhttps://www.facebook.com/reel/1412531767206466\nhttps://www.facebook.com/reel/1964087694451866\n...`}
+                    className="input font-mono text-sm"
+                    style={{ resize: 'vertical' }}
+                  />
+                  <p className="mt-2 text-xs text-[var(--color-text-muted)]">
+                    Pages are auto-detected and added to your monitored list. Engagement data is scraped automatically.
                   </p>
-                  {ingestResult.detectedPages && ingestResult.detectedPages.length > 0 ? (
-                    <div className="mt-2">
-                      <p className="text-[var(--color-text-secondary)]">Auto-detected pages:</p>
-                      <ul className="mt-1 list-disc list-inside text-[var(--color-text-secondary)]">
-                        {ingestResult.detectedPages.map((dp) => (
-                          <li key={dp.pageId}>{dp.pageUrl}</li>
-                        ))}
-                      </ul>
-                    </div>
+                </div>
+
+                {ingestError ? (
+                  <div className="mb-4 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                    {ingestError}
+                  </div>
+                ) : null}
+
+                {ingestResult ? (
+                  <div className="mb-4 rounded-lg bg-[var(--color-success-subtle,#ecfdf5)] border border-[var(--color-success,#10b981)] p-4 text-sm">
+                    <p className="font-medium text-[var(--color-success,#10b981)]">
+                      ✅ Ingested {ingestResult.ingested} post{ingestResult.ingested !== 1 ? 's' : ''}
+                      {ingestResult.failed > 0 ? ` · ${ingestResult.failed} failed` : ''}
+                    </p>
+                    {ingestResult.detectedPages && ingestResult.detectedPages.length > 0 ? (
+                      <p className="mt-1 text-[var(--color-text-secondary)]">
+                        Pages detected: {ingestResult.detectedPages.map((dp) => dp.pageUrl.replace('https://www.facebook.com/', '')).join(', ')}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => { setIsIngestModalOpen(false); setSelectedFiles([]); setFilePreviews([]); }}
+                    disabled={isIngesting}
+                    className="btn flex-1"
+                  >
+                    {ingestResult ? 'Done' : 'Cancel'}
+                  </button>
+                  {!ingestResult ? (
+                    <button
+                      type="submit"
+                      disabled={isIngesting}
+                      className="btn btn-primary flex-1 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isIngesting ? 'Ingesting...' : 'Ingest URLs'}
+                    </button>
                   ) : null}
                 </div>
-              ) : null}
+              </form>
+            ) : null}
 
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsIngestModalOpen(false)}
-                  disabled={isIngesting}
-                  className="btn flex-1"
+            {/* Screenshot Mode */}
+            {ingestMode === 'screenshots' ? (
+              <div>
+                {/* Drop zone / file picker */}
+                <div
+                  className="relative rounded-xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-surface-1)] p-6 text-center transition-colors hover:border-[var(--color-primary)]"
+                  onDragOver={(e) => { e.preventDefault(); e.currentTarget.style.borderColor = 'var(--color-primary)'; }}
+                  onDragLeave={(e) => { e.currentTarget.style.borderColor = ''; }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.style.borderColor = '';
+                    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+                    if (files.length === 0) return;
+                    setSelectedFiles((prev) => [...prev, ...files]);
+                    const newPreviews = files.map((f) => URL.createObjectURL(f));
+                    setFilePreviews((prev) => [...prev, ...newPreviews]);
+                  }}
                 >
-                  {ingestResult || screenshotResults.length > 0 ? 'Done' : 'Cancel'}
-                </button>
-                {!ingestResult ? (
-                  <button
-                    type="submit"
-                    disabled={isIngesting}
-                    className="btn btn-primary flex-1 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isIngesting ? 'Ingesting...' : 'Ingest URLs'}
-                  </button>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []);
+                      if (files.length === 0) return;
+                      setSelectedFiles((prev) => [...prev, ...files]);
+                      const newPreviews = files.map((f) => URL.createObjectURL(f));
+                      setFilePreviews((prev) => [...prev, ...newPreviews]);
+                      e.target.value = '';
+                    }}
+                  />
+                  <svg className="mx-auto h-10 w-10 text-[var(--color-text-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+                    Drop screenshots here or click to select
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                    AI vision extracts page name, engagement numbers & caption
+                  </p>
+                </div>
+
+                {/* Image Previews */}
+                {selectedFiles.length > 0 && !isIngesting && screenshotResults.length === 0 ? (
+                  <div className="mt-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-sm font-medium text-[var(--color-text-secondary)]">
+                        {selectedFiles.length} screenshot{selectedFiles.length !== 1 ? 's' : ''} selected
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          filePreviews.forEach((url) => URL.revokeObjectURL(url));
+                          setSelectedFiles([]);
+                          setFilePreviews([]);
+                        }}
+                        className="text-xs text-[var(--color-error)] hover:underline"
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {filePreviews.map((preview, i) => (
+                        <div key={i} className="group relative aspect-square overflow-hidden rounded-lg border border-[var(--color-border-subtle)]">
+                          <img src={preview} alt={`Screenshot ${i + 1}`} className="h-full w-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              URL.revokeObjectURL(preview);
+                              setSelectedFiles((prev) => prev.filter((_, idx) => idx !== i));
+                              setFilePreviews((prev) => prev.filter((_, idx) => idx !== i));
+                            }}
+                            className="absolute right-1 top-1 hidden rounded-full bg-black/70 p-1 text-white group-hover:block"
+                          >
+                            <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                          <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
+                            {selectedFiles[i]?.name.slice(0, 15)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 ) : null}
+
+                {/* Processing Progress */}
+                {isIngesting && screenshotProcessing > 0 ? (
+                  <div className="mt-4 rounded-lg bg-[var(--color-surface-1)] p-4">
+                    <div className="mb-2 flex items-center gap-3">
+                      <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
+                      <span className="text-sm text-[var(--color-text-secondary)]">
+                        Processing screenshot {screenshotProcessing} of {screenshotTotal}...
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--color-border-subtle)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--color-primary)] transition-all duration-300"
+                        style={{ width: `${(screenshotProcessing / screenshotTotal) * 100}%` }}
+                      />
+                    </div>
+                    {/* Show results as they come in */}
+                    {screenshotResults.length > 0 ? (
+                      <div className="mt-3 space-y-1.5">
+                        {screenshotResults.map((r, i) => (
+                          <div key={i} className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                            <span className="text-green-500">✅</span>
+                            <span className="font-medium">{r.page.pageName || r.extracted.pageName}</span>
+                            <span>— 👍{r.extracted.likes.toLocaleString()} · 💬{r.extracted.comments.toLocaleString()} · 🔄{r.extracted.shares.toLocaleString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Results */}
+                {!isIngesting && screenshotResults.length > 0 ? (
+                  <div className="mt-4 space-y-2">
+                    <p className="text-sm font-medium text-[var(--color-success,#10b981)]">
+                      ✅ Processed {screenshotResults.length} screenshot{screenshotResults.length !== 1 ? 's' : ''}
+                      {screenshotErrors.length > 0 ? ` · ${screenshotErrors.length} failed` : ''}
+                    </p>
+                    {screenshotResults.map((r, i) => (
+                      <div key={i} className="rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-subtle)] p-3">
+                        <div className="flex items-start gap-3">
+                          {filePreviews[i] ? (
+                            <img src={filePreviews[i]} alt="" className="h-12 w-12 flex-none rounded-lg object-cover" />
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium text-[var(--color-text-primary)]">
+                              {r.page.pageName || r.extracted.pageName}
+                              {r.page.isNew ? (
+                                <span className="ml-2 rounded-full bg-[var(--color-primary-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-primary)]">
+                                  NEW PAGE
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
+                              👍 {r.extracted.likes.toLocaleString()} · 💬 {r.extracted.comments.toLocaleString()} · 🔄 {r.extracted.shares.toLocaleString()}
+                            </p>
+                            {r.extracted.caption ? (
+                              <p className="mt-1 text-xs text-[var(--color-text-muted)] line-clamp-2">
+                                {r.extracted.caption}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {screenshotErrors.map((err, i) => (
+                      <div key={`err-${i}`} className="rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                        ❌ {err}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {ingestError ? (
+                  <div className="mt-4 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                    {ingestError}
+                  </div>
+                ) : null}
+
+                {/* Action buttons */}
+                <div className="mt-5 flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => { setIsIngestModalOpen(false); setSelectedFiles([]); setFilePreviews([]); }}
+                    disabled={isIngesting}
+                    className="btn flex-1"
+                  >
+                    {screenshotResults.length > 0 ? 'Done' : 'Cancel'}
+                  </button>
+                  {selectedFiles.length > 0 && screenshotResults.length === 0 ? (
+                    <button
+                      type="button"
+                      disabled={isIngesting}
+                      onClick={async () => {
+                        setIngestError(null);
+                        setScreenshotResults([]);
+                        setScreenshotErrors([]);
+                        setScreenshotTotal(selectedFiles.length);
+                        setScreenshotProcessing(0);
+                        setIsIngesting(true);
+
+                        const results: ScreenshotIngestResult[] = [];
+                        const errors: string[] = [];
+
+                        for (let i = 0; i < selectedFiles.length; i++) {
+                          setScreenshotProcessing(i + 1);
+                          try {
+                            const res = await ingestScreenshot(selectedFiles[i]);
+                            if (res.success) {
+                              results.push(res.data);
+                              setScreenshotResults([...results]);
+                            } else {
+                              errors.push(`${selectedFiles[i].name}: ${res.error || 'Failed'}`);
+                              setScreenshotErrors([...errors]);
+                            }
+                          } catch {
+                            errors.push(`${selectedFiles[i].name}: Network error`);
+                            setScreenshotErrors([...errors]);
+                          }
+                        }
+
+                        setScreenshotResults(results);
+                        setScreenshotErrors(errors);
+                        setIsIngesting(false);
+                        if (results.length > 0) { void loadPages(); void loadPosts(); }
+                      }}
+                      className="btn btn-primary flex-1 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isIngesting ? 'Processing...' : `Analyze ${selectedFiles.length} Screenshot${selectedFiles.length !== 1 ? 's' : ''}`}
+                    </button>
+                  ) : null}
+                </div>
               </div>
-            </form>
+            ) : null}
           </div>
         </div>
       ) : null}
