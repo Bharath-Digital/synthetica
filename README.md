@@ -2,9 +2,9 @@
 
 # 🧬 Synthetica
 
-**AI-Powered Creative Strategy Engine for Indian Advertising**
+**AI Creative Strategy + Viral Analytics Engine for Indian Advertising**
 
-*Don't rate your ad. Tell me what ad to make next.*
+*Don't rate your ad. Tell me what to make next, and why it spreads.*
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://typescriptlang.org)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare)](https://workers.cloudflare.com)
@@ -12,7 +12,7 @@
 [![Hono](https://img.shields.io/badge/Hono-4.x-E36002)](https://hono.dev)
 [![License](https://img.shields.io/badge/license-UNLICENSED-red)]()
 
-**125+ source files · 45,000+ lines · 10 API route groups · 12 dashboard pages · 8 Indian languages**
+**125+ source files · 45,000+ lines · Creative strategy + viral analytics · 8 Indian languages**
 
 [Live API](https://synthetica-api.ashwinsokke.workers.dev) · [Dashboard](https://synthetica-dashboard.pages.dev) · [Getting Started](docs/GETTING-STARTED.md) · [API Reference](docs/API.md) · [Architecture](docs/ARCHITECTURE.md)
 
@@ -24,9 +24,11 @@
 
 ## What is Synthetica?
 
-Synthetica is a **creative strategy engine** — not a prediction tool. While legacy ad-tech asks "will this ad work?", Synthetica answers the harder question: **"What ad should I make next, and why?"**
+Synthetica is a **creative strategy and viral analytics engine**. While legacy ad-tech asks "will this ad work?", Synthetica answers the harder question: **"What ad should I make next, why will it work, and what is already going viral in-market?"**
 
 The product ingests consumer intelligence from 8+ data sources (Amazon reviews, Reddit discussions, YouTube comments, Twitter, ShareChat, Flipkart, Quora, Meta Ad Library), calibrates it against real Indian demographic data (NSSO HCES, TRAI, RBI), and generates a prioritized **TAFP Matrix** — Theme × Angle × Format × Persona — ranked by multi-model LLM jury consensus. The output isn't a score. It's a production-ready creative brief with predicted performance.
+
+It now also includes a **Viral Analytics Engine** for monitored Facebook pages and imported post URLs, with post-level analyses for viral DNA, velocity, contagion, sound, decay, sentiment, hooks, geo-arbitrage, hashtag momentum, and timing windows. Operational state lives on Cloudflare (Workers, Pages, D1, R2, Hyperdrive), while long-lived analytics data is stored in Railway Postgres and secured with Supabase Auth.
 
 Built India-first. Every persona understands NCCS classes, regional languages (Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati), code-switching patterns (Hinglish, Tanglish), festival calendars, and tier-city purchasing behavior. The demographic calibration layer corrects for the Reddit/urban/English bias that plagues most consumer intelligence — so a Tier-3 Jharkhand persona has a different price ceiling than a Mumbai persona, grounded in actual HCES expenditure data.
 
@@ -40,7 +42,7 @@ Built India-first. Every persona understands NCCS classes, regional languages (H
 - [Monorepo Structure](#monorepo-structure)
 - [API Endpoints](#api-endpoints)
 - [Dashboard Pages](#dashboard-pages)
-- [Database Schema](#database-schema)
+- [Database](#database)
 - [Pricing Model](#pricing-model)
 - [Indian Market Features](#indian-market-features)
 - [Quick Start](#quick-start)
@@ -264,6 +266,22 @@ Calibrates predictions against real campaign performance.
 | **Auth** | `middleware/auth.ts` | Supabase JWT verification + org/brand access control |
 | **Cache** | `lib/cache.ts` | Response caching for CISE packs and demographic data |
 
+### 13. Viral Analytics Engine
+
+Post-level organic viral intelligence for monitored Facebook pages, imported post URLs, and screenshot-assisted ingestion.
+
+**10 analytics modules**:
+- **Viral DNA** — Extracts hook type, emotional arc, text overlay pattern, cut rhythm, and retention signals
+- **Velocity Radar** — Captures early traction snapshots and converts them into momentum scoring
+- **Contagion Map** — Finds perceptual-hash mirrors and nearby variants of winning posts
+- **Sound Genome** — Profiles audio usage, originality, BPM, and reusable sound cues
+- **Decay Analysis** — Estimates engagement half-life and content drop-off curves
+- **Comment Sentiment** — Scores positive/neutral/negative mix and recurring themes
+- **Hook Pattern Matching** — Classifies opening hooks, visual devices, and strength signals
+- **Geo-Arbitrage** — Surfaces regional lift opportunities by language, demand, and CPM efficiency
+- **Hashtag Velocity** — Tracks momentum for attached hashtags over time
+- **Algorithm Timing** — Computes golden posting windows and heatmaps from observed performance
+
 ---
 
 ## Architecture
@@ -313,8 +331,8 @@ Calibrates predictions against real campaign performance.
 │  └──────────────┘  └──────────────┘  └──────────────┘              │
 │                                                                      │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐           │
-│  │ D1 (SQL) │  │  Neon PG │  │  R2 Blob │  │ Supabase │           │
-│  │ Ops data │  │ Intel DB │  │  Assets  │  │   Auth   │           │
+│  │ D1 (SQL) │  │Railway PG│  │  R2 Blob │  │ Supabase │           │
+│  │ Ops data │  │Analytics │  │  Assets  │  │   Auth   │           │
 │  └──────────┘  └──────────┘  └──────────┘  └──────────┘           │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -327,12 +345,13 @@ Calibrates predictions against real campaign performance.
 
 | Layer | Technology | Purpose |
 |-------|-----------|---------|
-| **Compute** | Cloudflare Workers | Edge-deployed API (global, <50ms cold start) |
+| **Compute** | Cloudflare Workers | Edge-deployed API and scheduled jobs |
+| **Dashboard Hosting** | Cloudflare Pages | Static dashboard delivery |
 | **API Framework** | Hono 4.x | Lightweight, CF Workers native, typed routes |
 | **Frontend** | Next.js 15 | React 19, App Router, static export for CF Pages |
-| **Hosting** | Cloudflare Pages | Dashboard static hosting |
-| **Operational DB** | Cloudflare D1 | SQLite at edge (organizations, brands, sessions, shadow, credits) |
-| **Intelligence DB** | Neon PostgreSQL | Serverless Postgres (CISE data, demographics, personas, predictions) |
+| **Operational DB** | Cloudflare D1 | Organizations, brands, sessions, job state, rate limits |
+| **Postgres Connectivity** | Cloudflare Hyperdrive | Worker-safe pooled access to external Postgres |
+| **Analytics DB** | Railway Postgres | Viral analytics, intelligence, predictions, and timing data |
 | **Object Storage** | Cloudflare R2 | S3-compatible storage for media assets |
 | **Auth** | Supabase Auth | JWT tokens with RLS, SSO-ready |
 | **AI Models** | GPT-4o, Claude Sonnet, Gemini Pro | Multi-model LLM jury + extraction |
@@ -393,7 +412,7 @@ synthetica/
 │   │   │   │   └── compliance/          # DPDP + linter
 │   │   │   ├── middleware/              # Auth, rate limit, performance, Sentry
 │   │   │   ├── lib/                     # Sentry init, cache
-│   │   │   ├── db/                      # D1 + Neon database clients
+│   │   │   ├── db/                      # D1 + Postgres database clients
 │   │   │   └── utils/                   # R2 helpers
 │   │   ├── migrations/                  # D1 SQL migrations
 │   │   │   ├── 0001_initial.sql         # Organizations, brands, strategy_sessions
@@ -404,7 +423,7 @@ synthetica/
 │       ├── src/
 │       │   ├── app/
 │       │   │   ├── (marketing)/page.tsx # Landing page
-│       │   │   ├── dashboard/           # 12 dashboard pages
+│       │   │   ├── dashboard/           # 16 app/dashboard pages
 │       │   │   │   ├── page.tsx         # Dashboard home
 │       │   │   │   ├── intelligence/    # CISE Intelligence (5 tabs)
 │       │   │   │   ├── demographics/    # Demographics (5 tabs)
@@ -426,7 +445,7 @@ synthetica/
 │
 ├── infra/
 │   ├── d1-schema.sql                    # Reference D1 schema
-│   └── neon-schema.sql                  # Neon PostgreSQL schema (200 lines, 13 tables)
+│   └── neon-schema.sql                  # Postgres analytics schema (legacy filename)
 │
 ├── docs/
 │   ├── API.md                           # Full API reference (1100+ lines)
@@ -522,7 +541,37 @@ Base URL: `https://synthetica-api.ashwinsokke.workers.dev/api/v1`
 | `POST` | `/creative/adapt/festival` | Festival adaptation |
 | `GET` | `/creative/templates` | List available templates |
 
-See [docs/API.md](docs/API.md) for full request/response schemas.
+### Organic Viral (`/organic-viral`)
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET`, `POST` | `/organic-viral/pages` | List monitored pages or add a new page |
+| `GET`, `DELETE` | `/organic-viral/pages/:id` | Fetch or remove a monitored page |
+| `POST` | `/organic-viral/pages/:id/reactivate` | Reactivate a paused or failed page |
+| `GET` | `/organic-viral/posts` | List monitored posts with filters and sorting |
+| `GET` | `/organic-viral/posts/:id` | Fetch post detail |
+| `POST` | `/organic-viral/posts/ingest` | Import post URLs directly |
+| `POST` | `/organic-viral/posts/ingest-screenshot` | Extract post metadata from screenshots |
+| `POST` | `/organic-viral/posts/:id/dna` | Run viral DNA extraction |
+| `POST` | `/organic-viral/posts/:id/velocity` | Capture a velocity snapshot and radar |
+| `GET` | `/organic-viral/posts/:id/contagion` | Build perceptual-hash contagion map |
+| `POST` | `/organic-viral/posts/:id/sound-genome` | Analyze sound profile |
+| `GET` | `/organic-viral/posts/:id/decay` | Fit engagement decay / half-life |
+| `POST` | `/organic-viral/posts/:id/sentiment` | Analyze comment sentiment |
+| `POST` | `/organic-viral/posts/:id/hook-pattern` | Detect opening hook pattern |
+| `GET` | `/organic-viral/posts/:id/geo-arbitrage` | Compute geo-arbitrage opportunities |
+| `POST` | `/organic-viral/posts/:id/enrich` | Accept external enrichment/media results |
+| `POST` | `/organic-viral/posts/:id/analyze-all` | Run the full 10-module analysis suite |
+| `POST` | `/organic-viral/batch-analyze` | Analyze multiple posts in one request |
+| `GET` | `/organic-viral/highlights` | Fetch top recent viral posts |
+| `GET`, `POST` | `/organic-viral/hashtags/velocity`, `/organic-viral/hashtags/velocity/snapshot` | Read or persist hashtag momentum |
+| `GET` | `/organic-viral/timing/optimal` | Retrieve best posting windows + heatmap |
+| `POST`, `GET` | `/organic-viral/scan`, `/organic-viral/scans` | Trigger scans and inspect scan history |
+| `GET`, `POST` | `/organic-viral/scan-queue/pending`, `/organic-viral/scan-queue` | Manage scraper-facing queue state |
+| `POST` | `/organic-viral/cron/analyze-new` | Cron-triggered analysis for newly ingested posts |
+| `GET` | `/organic-viral/media/:orgId/:pageId/:postId/:filename` | Serve R2-backed media |
+| `GET` | `/organic-viral/health` | Health check for the organic viral subsystem |
+
+See [docs/API.md](docs/API.md) for the full API reference and request/response details.
 
 ---
 
@@ -541,6 +590,9 @@ CISE data explorer with 5 tabs:
 - **Focus Packs** — Compiled category packs
 - **Trends** — Cross-platform trend analysis
 - **Ad Reception** — Format preferences and fatigue signals
+
+### Ad Reception (`/dashboard/ad-reception`)
+Category-level creative reception view for format preference scoring, fatigue triggers, durability signals, and seasonal / cultural timing opportunities.
 
 ### Demographics (`/dashboard/demographics`)
 Population data explorer with 5 tabs:
@@ -572,6 +624,9 @@ DPDP Act compliance: data processing consent management, user rights portal, dat
 ### Monitoring (`/dashboard/monitoring`)
 System health: API response times, error rates, scraper status, LLM API usage, credit consumption.
 
+### Organic Viral (`/dashboard/organic-viral`)
+Monitored-page workflow for scans, highlights, post grids, queue state, and deep post analytics across viral DNA, hooks, velocity, sound, geo-arbitrage, and timing.
+
 ### Creative Studio (`/dashboard/creative`)
 AI creative generation UI: brief selector, generate button, variant comparison (side-by-side A/B/C), language toggle (EN/HI/TA/TE), festival adaptation panel, export (copy to clipboard, download JSON).
 
@@ -579,35 +634,28 @@ See [docs/DASHBOARD.md](docs/DASHBOARD.md) for detailed page documentation.
 
 ---
 
-## Database Schema
+## Database
 
-### D1 (Operational — Cloudflare Edge)
+Synthetica now tracks **32 primary application tables** across Cloudflare D1 and Railway Postgres: **13 operational tables in D1** and **19 analytics tables in Railway Postgres via Hyperdrive**.
 
-| Table | Purpose | Key Columns |
-|-------|---------|-------------|
-| `organizations` | Multi-tenant orgs | id, name, plan, session_credits, meta_api_token |
-| `brands` | Brand profiles | id, org_id, name, category, target_geo, meta_ad_account_id |
-| `strategy_sessions` | Prediction sessions | id, brand_id, type, status, theme, jury_size, llm_cost_usd |
-| `shadow_campaigns` | Historical campaign data | id, brand_id, ad_id, impressions, clicks, ctr, spend, predicted_score |
-| `credit_transactions` | Billing ledger | id, org_id, amount, reason |
+### Cloudflare D1 (13 operational tables)
 
-### Neon PostgreSQL (Intelligence — Serverless)
+| Group | Tables |
+|-------|--------|
+| **Org + brand control** | `organizations`, `brands`, `strategy_sessions` |
+| **Shadow mode + billing** | `shadow_campaigns`, `credit_transactions` |
+| **CISE job state** | `cise_packs`, `cise_sources`, `cise_extractions`, `cise_jobs` |
+| **Organic viral orchestration** | `organic_viral_scan_jobs`, `organic_viral_rate_limits`, `organic_viral_scan_queue`, `organic_viral_crawl_jobs` |
 
-| Table | Purpose |
-|-------|---------|
-| `cise_sources` | Raw scraped data (category, platform, text, URL, language) |
-| `cise_extractions` | LLM-extracted intelligence (source_id, type, data JSONB, confidence) |
-| `focus_group_packs` | Compiled intelligence packs per category+geo |
-| `category_format_preferences` | Ad format sentiment scores |
-| `category_ad_fatigue` | Ad fatigue triggers and severity |
-| `category_format_durability` | Format longevity from Meta Ad Library |
-| `personas` | Generated persona profiles |
-| `persona_jury_assignments` | Jury composition records |
-| `strategy_matrices` | TAFP matrix results |
-| `predictions` | Concept + execution prediction scores |
-| `shadow_comparisons` | Predicted vs actual performance |
-| `demographic_weights` | Population weight factors |
-| `calibration_history` | Model calibration snapshots |
+### Railway Postgres via Hyperdrive (19 analytics tables)
+
+| Group | Tables |
+|-------|--------|
+| **Strategy + intelligence** | `focus_group_packs`, `category_format_preferences`, `category_ad_fatigue`, `category_format_durability`, `persona_configs`, `predictions` |
+| **Organic viral content graph** | `monitored_fb_pages`, `fb_organic_posts`, `organic_viral_post_analyses`, `organic_viral_scans` |
+| **Viral analytics engine** | `viral_dna`, `velocity_snapshots`, `sound_genome`, `engagement_snapshots`, `comment_sentiment`, `hook_patterns`, `geo_arbitrage`, `hashtag_velocity`, `algo_timing` |
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture breakdown and the schema files under `packages/api/migrations/` and `infra/neon-schema.sql` for implementation details.
 
 ---
 
@@ -664,7 +712,7 @@ Corrects for digital bias: Tier-3/rural/45+/non-English underrepresentation. Wei
 - Wrangler CLI (`npm i -g wrangler`)
 - Cloudflare account
 - Supabase project
-- Neon PostgreSQL database
+- Railway Postgres database (or a compatible Postgres URL for local development)
 
 ### Installation
 
@@ -672,16 +720,21 @@ Corrects for digital bias: Tier-3/rural/45+/non-English underrepresentation. Wei
 git clone https://github.com/Bharath-Digital/synthetica.git
 cd synthetica
 pnpm install
+cp .env.example .env.local
 ```
+
+Fill the required environment variables before starting services:
+- Dashboard: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- API: `SUPABASE_JWT_SECRET`, `NEON_URL` (legacy variable name still used for the Railway Postgres connection string), and any provider keys you need such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_AI_KEY`, `YOUTUBE_API_KEY`
 
 ### Development
 
 ```bash
-# Build shared types first
+# Build shared package first
 cd packages/shared && pnpm build && cd ../..
 
-# Start API (Cloudflare Workers dev mode)
-cd packages/api && npx wrangler dev
+# Start API (Cloudflare Workers / Wrangler dev)
+cd packages/api && pnpm dev
 
 # Start Dashboard (Next.js dev)
 cd packages/dashboard && pnpm dev
@@ -698,17 +751,20 @@ cd packages/dashboard && pnpm dev
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `SUPABASE_URL` | ✅ | Supabase project URL |
-| `SUPABASE_ANON_KEY` | ✅ | Supabase anonymous key |
+| `NEXT_PUBLIC_SUPABASE_URL` | ✅ (dashboard) | Supabase project URL for the dashboard |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ (dashboard) | Supabase anonymous key for the dashboard |
+| `NEXT_PUBLIC_API_URL` | ✅ (dashboard) | API base URL, defaults to local Worker in dev |
 | `SUPABASE_JWT_SECRET` | ✅ | JWT secret for auth verification |
-| `NEON_DATABASE_URL` | ✅ | Neon PostgreSQL connection string |
-| `OPENAI_API_KEY` | ✅ | OpenAI API key (GPT-4o, DALL-E) |
-| `ANTHROPIC_API_KEY` | ✅ | Anthropic API key (Claude Sonnet) |
-| `GOOGLE_AI_KEY` | ✅ | Google AI API key (Gemini Pro) |
+| `SUPABASE_URL` | Optional | Explicit Supabase project URL for Worker-side verification |
+| `NEON_URL` | ✅ | Railway Postgres connection string used by the API (legacy env var name) |
+| `NEON_DATABASE_URL` | Optional | Backward-compatible Postgres URL fallback |
+| `OPENAI_API_KEY` | Optional | OpenAI API key for LLM and vision flows |
+| `ANTHROPIC_API_KEY` | Optional | Anthropic API key (Claude Sonnet) |
+| `GOOGLE_AI_KEY` | Optional | Google AI API key (Gemini Pro) |
 | `REDDIT_CLIENT_ID` | For Reddit | Reddit OAuth2 client ID |
 | `REDDIT_CLIENT_SECRET` | For Reddit | Reddit OAuth2 secret |
 | `YOUTUBE_API_KEY` | For YouTube | YouTube Data API v3 key |
-| `X_API_BEARER_TOKEN` | For Twitter | X/Twitter API v2 bearer token |
+| `SCRAPER_ENDPOINT_URL` | For organic viral scan jobs | External scraper / enrichment worker endpoint |
 | `META_APP_ID` | For Meta | Meta Ad Library app ID |
 | `META_APP_SECRET` | For Meta | Meta Ad Library app secret |
 | `SENTRY_DSN` | Optional | Sentry error tracking DSN |
@@ -717,12 +773,13 @@ cd packages/dashboard && pnpm dev
 
 ```bash
 npx wrangler secret put SUPABASE_URL
-npx wrangler secret put SUPABASE_ANON_KEY
 npx wrangler secret put SUPABASE_JWT_SECRET
+npx wrangler secret put NEON_URL
 npx wrangler secret put NEON_DATABASE_URL
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put ANTHROPIC_API_KEY
 npx wrangler secret put GOOGLE_AI_KEY
+npx wrangler secret put SCRAPER_ENDPOINT_URL
 ```
 
 ---
@@ -735,13 +792,13 @@ npx wrangler secret put GOOGLE_AI_KEY
 cd packages/api
 
 # Run D1 migrations
-npx wrangler d1 migrations apply synthetica-d1
+npx wrangler d1 migrations apply synthetica-d1 --remote --env production
 
 # Deploy to production
-npx wrangler deploy
+npx wrangler deploy --env production
 ```
 
-Deployed to: `https://synthetica-api.ashwinsokke.workers.dev`
+Deployed on Cloudflare Workers. The Worker uses D1 + R2 directly and reaches Railway Postgres through Hyperdrive.
 
 ### Dashboard (Cloudflare Pages)
 
@@ -752,17 +809,17 @@ cd packages/dashboard
 pnpm build
 
 # Deploy to CF Pages
-npx wrangler pages deploy out
+npx wrangler pages deploy out --project-name=synthetica-dashboard --branch=main
 ```
 
-Deployed to: `https://synthetica-dashboard.pages.dev`
+Deployed on Cloudflare Pages as a static export.
 
-### Neon PostgreSQL
+### Cron Triggers
 
-```bash
-# Apply schema
-psql $NEON_DATABASE_URL < infra/neon-schema.sql
-```
+`packages/api/wrangler.toml` defines a scheduled trigger for the API Worker:
+- `0 6 * * 1` — weekly Monday 06:00 UTC organic viral scan run
+
+The `scheduled()` handler in `packages/api/src/index.ts` fans out monitored-page scans, then runs cleanup for the organic viral pipeline. Railway Postgres is provisioned separately and accessed from the Worker through Hyperdrive.
 
 ---
 
@@ -819,15 +876,16 @@ Tiered by plan: Free=60/min, Intelligence=120/min, Strategy=300/min, Agency=1000
 |--------|-------|
 | Source Files | 125+ |
 | Lines of Code | 45,000+ |
-| Commits | 10 (8 sprints) |
-| Dashboard Pages | 12 |
-| API Route Groups | 10 |
-| API Endpoints | 35+ |
+| Commits | 101 |
+| Dashboard Pages | 16 |
+| API Route Groups | 18 |
+| API Endpoints | 90+ |
 | Indian Languages | 8 |
 | Scraper Sources | 8 |
 | LLM Models in Jury | 3 (GPT-4o, Claude, Gemini) |
-| D1 Tables | 5 |
-| Neon Tables | 13 |
+| D1 Tables | 13 |
+| Primary Analytics Tables | 19 |
+| Primary Application Tables | 32 |
 | Demographic Datasets | 4 |
 | Test Suites | 5 |
 
@@ -837,7 +895,7 @@ Tiered by plan: Free=60/min, Intelligence=120/min, Strategy=300/min, Agency=1000
 
 **Bharat Digital** — Making fitness accessible & engaging for all Indians.
 
-Synthetica is an internal creative intelligence tool built to power advertising strategy for the Indian D2C ecosystem.
+Synthetica is an internal creative strategy and viral analytics platform built to power advertising decisions for the Indian D2C ecosystem.
 
 ## License
 
