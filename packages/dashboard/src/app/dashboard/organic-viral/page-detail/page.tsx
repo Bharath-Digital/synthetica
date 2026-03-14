@@ -186,14 +186,6 @@ function getDateValue(value: string | null): number | null {
   return Number.isNaN(timestamp) ? null : timestamp;
 }
 
-function getRouteParam(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) {
-    return value[0] ?? '';
-  }
-
-  return value ?? '';
-}
-
 function getPostsPayload(payload: unknown): unknown[] {
   if (Array.isArray(payload)) {
     return payload;
@@ -621,6 +613,169 @@ function MetricPanel({
   );
 }
 
+function getVelocityToneClasses(value: NormalizedPost['analysis']['velocity']): string {
+  switch (value) {
+    case 'green':
+      return 'bg-[var(--color-success-subtle)] text-[var(--color-success)]';
+    case 'yellow':
+      return 'bg-[var(--color-warning-subtle)] text-[var(--color-warning)]';
+    default:
+      return 'bg-[var(--color-error-subtle)] text-[var(--color-error)]';
+  }
+}
+
+function renderAnalysisPanel(post: NormalizedPost, key: AnalysisKey): React.ReactNode {
+  switch (key) {
+    case 'dna':
+      return (
+        <div className="space-y-3">
+          <span className="inline-flex rounded-full bg-[var(--color-primary-subtle)] px-3 py-1.5 text-sm font-semibold text-[var(--color-primary)]">
+            {post.analysis.dnaBadge}
+          </span>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Content archetype inferred from the caption, format, and engagement profile.
+          </p>
+        </div>
+      );
+    case 'velocity':
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={`inline-flex rounded-full px-3 py-1.5 text-sm font-semibold ${getVelocityToneClasses(post.analysis.velocity)}`}>
+              {post.analysis.velocityLabel}
+            </span>
+            <span className="text-sm text-[var(--color-text-secondary)]">
+              Score {post.analysis.velocityScore.toFixed(2)}
+            </span>
+          </div>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Normalized momentum estimate for how quickly this post is compounding engagement.
+          </p>
+        </div>
+      );
+    case 'mirrors':
+      return (
+        <div className="space-y-3">
+          <p className="text-3xl font-semibold text-[var(--color-text-primary)]">
+            {formatCount(post.analysis.mirrorsCount)}
+          </p>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Estimated remixes, reposts, or mirrored creative variants associated with this content shape.
+          </p>
+        </div>
+      );
+    case 'sound':
+      return (
+        <div className="space-y-3">
+          <p className="text-2xl font-semibold text-[var(--color-text-primary)]">
+            {post.analysis.soundGenre}
+          </p>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Audio classification derived from post type, media state, and language cues.
+          </p>
+        </div>
+      );
+    case 'halfLife':
+      return (
+        <div className="space-y-3">
+          <p className="text-3xl font-semibold text-[var(--color-text-primary)]">
+            {post.analysis.halfLifeHours !== null ? `${Math.round(post.analysis.halfLifeHours)} hours` : 'Unavailable'}
+          </p>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Estimated decay window before engagement velocity meaningfully cools off.
+          </p>
+        </div>
+      );
+    case 'sentiment':
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-2xl font-semibold text-[var(--color-text-primary)]">
+              {post.analysis.sentiment.label}
+            </span>
+            <span className="text-sm text-[var(--color-text-secondary)]">
+              Score {post.analysis.sentiment.score.toFixed(2)}
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <MetricPanel label="Positive" value={`${post.analysis.sentiment.positive}%`} icon={<IconThumb className="h-4 w-4" />} />
+            <MetricPanel label="Neutral" value={`${post.analysis.sentiment.neutral}%`} icon={<IconGrid className="h-4 w-4" />} />
+            <MetricPanel label="Negative" value={`${post.analysis.sentiment.negative}%`} icon={<IconClose className="h-4 w-4" />} />
+          </div>
+        </div>
+      );
+    case 'hook':
+      return (
+        <div className="space-y-3">
+          <span className="inline-flex rounded-full bg-[var(--color-primary)]/10 px-3 py-1.5 text-sm font-semibold text-[var(--color-primary)]">
+            {post.analysis.hookBadge}
+          </span>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Opening pattern classification based on the first caption cues and urgency markers.
+          </p>
+        </div>
+      );
+    case 'geo':
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-3">
+            {post.analysis.geoFlags.map((geo) => (
+              <div
+                key={`${post.id}-${geo.code}`}
+                className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-4 py-3"
+              >
+                <p className="text-xl">{geo.emoji}</p>
+                <p className="mt-2 text-sm font-semibold text-[var(--color-text-primary)]">{geo.label}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Geographic signals inferred from markets, references, and explicit country tags.
+          </p>
+        </div>
+      );
+    case 'hashtags':
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-2xl">{post.analysis.hashtags.icon}</span>
+            <span className="text-2xl font-semibold text-[var(--color-text-primary)]">
+              {post.analysis.hashtags.label}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {post.analysis.hashtags.tags.length > 0 ? (
+              post.analysis.hashtags.tags.map((tag) => (
+                <span
+                  key={`${post.id}-${tag}`}
+                  className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-3 py-1 text-sm text-[var(--color-text-secondary)]"
+                >
+                  {tag}
+                </span>
+              ))
+            ) : (
+              <span className="text-sm text-[var(--color-text-secondary)]">No hashtags extracted</span>
+            )}
+          </div>
+        </div>
+      );
+    case 'timing':
+      return (
+        <div className="space-y-3">
+          <p className="text-2xl font-semibold text-[var(--color-text-primary)]">
+            {post.analysis.timing.label}
+          </p>
+          <p className="text-sm text-[var(--color-text-secondary)]">{post.analysis.timing.window}</p>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            Publish window bucket used to interpret likely timing lift for this post.
+          </p>
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
 function PostModal({
   post,
   onClose,
@@ -629,6 +784,11 @@ function PostModal({
   onClose: () => void;
 }) {
   const playbackUrl = post.videoUrl || post.downloadUrl || post.postUrl;
+  const [activeAnalysisTab, setActiveAnalysisTab] = useState<AnalysisKey>('dna');
+
+  useEffect(() => {
+    setActiveAnalysisTab('dna');
+  }, [post.id, post.postedAt]);
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm">
@@ -746,6 +906,59 @@ function PostModal({
                     No playable source was returned for this post. Use the Facebook link to inspect the original post.
                   </p>
                 ) : null}
+              </div>
+
+              <div className="rounded-[24px] border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-[var(--color-text-secondary)]">Analysis</p>
+                    <p className="mt-1 text-lg font-semibold text-[var(--color-text-primary)]">
+                      10 normalized viral intelligence panels
+                    </p>
+                  </div>
+                  <div className="rounded-full bg-[var(--color-surface-3)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                    {ANALYSIS_DEFINITIONS.length} tabs
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {ANALYSIS_DEFINITIONS.map((definition) => {
+                    const isActive = definition.key === activeAnalysisTab;
+
+                    return (
+                      <button
+                        key={definition.key}
+                        type="button"
+                        onClick={() => setActiveAnalysisTab(definition.key)}
+                        className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors ${
+                          isActive
+                            ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)]'
+                            : 'bg-[var(--color-surface-1)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                        }`}
+                      >
+                        {definition.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-5 rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5">
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                        Active panel
+                      </p>
+                      <h3 className="mt-1 text-xl font-semibold text-[var(--color-text-primary)]">
+                        {ANALYSIS_DEFINITIONS.find((definition) => definition.key === activeAnalysisTab)?.label}
+                      </h3>
+                    </div>
+                    <span className="rounded-full bg-[var(--color-surface-2)] px-3 py-1 text-xs text-[var(--color-text-secondary)]">
+                      {ANALYSIS_DEFINITIONS.find((definition) => definition.key === activeAnalysisTab)?.shortLabel}
+                    </span>
+                  </div>
+
+                  {renderAnalysisPanel(post, activeAnalysisTab)}
+                </div>
               </div>
             </div>
           </div>

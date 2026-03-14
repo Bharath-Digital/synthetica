@@ -23,6 +23,7 @@ import {
   type OrganicViralHighlight,
   type OrganicViralMonitoredPage,
 } from '../../../lib/api';
+import { fetchPagePosts } from '../../../lib/organic-viral-api';
 import {
   ANALYSIS_DEFINITIONS,
   DEFAULT_VISIBLE_ANALYSIS_COLUMNS,
@@ -556,8 +557,7 @@ export default function OrganicViralPage() {
 
     const countEntries = await Promise.all(
       pagesToLoad.map(async (page) => {
-        const response = await fetchViralPosts({
-          pageId: page.id,
+        const response = await fetchPagePosts(page.id, {
           page: 1,
           limit: 1,
           sortBy: 'postedAt',
@@ -567,9 +567,18 @@ export default function OrganicViralPage() {
           return [page.id, null] as const;
         }
 
+        const record = asRecord(response.data);
+        const posts = Array.isArray(response.data)
+          ? response.data
+          : Array.isArray(record['posts'])
+            ? record['posts']
+            : Array.isArray(record['items'])
+              ? record['items']
+              : [];
+
         return [
           page.id,
-          readPaginationTotal(response) ?? response.data.length,
+          readPaginationTotal(response.data) ?? posts.length,
         ] as const;
       })
     );
