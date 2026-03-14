@@ -57,6 +57,9 @@ app.use('*', cors({
 // Health check (no auth required)
 app.route('/api/v1/health', healthRoutes);
 
+// Public media route (no auth — videos load via <video src="..."> in dashboard)
+app.route('/api/v1/organic-viral', mediaRoutes);
+
 // Rate limiting for all API routes
 app.use('/api/v1/*', rateLimitMiddleware);
 
