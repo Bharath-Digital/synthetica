@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   addMonitoredPage,
   deleteMonitoredPage,
@@ -16,10 +16,16 @@ import {
   type OrganicViralMonitoredPage,
   type OrganicViralPost,
 } from '../../../lib/api';
+import { getAccessToken } from '../../../lib/supabase';
 
 type TabKey = 'pages' | 'posts' | 'week';
 
 type RecordLike = Record<string, unknown>;
+
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  'https://synthetica-api.ashwinsokke.workers.dev'
+).replace(/\/$/, '');
 
 interface NormalizedPage {
   id: string;
@@ -129,6 +135,30 @@ function truncate(text: string | null, maxLength: number): string {
   }
 
   return text.length > maxLength ? `${text.slice(0, maxLength - 1)}...` : text;
+}
+
+function formatStatusLabel(value: string | null): string {
+  const normalized = (value || 'active').trim().replace(/[_-]+/g, ' ');
+
+  return normalized.replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function getStatusBadgeClasses(value: string | null): string {
+  switch ((value || 'active').trim().toLowerCase()) {
+    case 'paused':
+      return 'bg-[var(--color-warning-subtle)] text-[var(--color-warning)]';
+    case 'error':
+      return 'bg-[var(--color-error-subtle)] text-[var(--color-error)]';
+    default:
+      return 'bg-[var(--color-primary-subtle)] text-[var(--color-primary)]';
+  }
+}
+
+function readPaginationTotal(value: unknown): number | null {
+  const response = asRecord(value);
+  const pagination = asRecord(response['pagination']);
+
+  return readNumber(pagination, ['total']);
 }
 
 function normalizePage(page: OrganicViralMonitoredPage): NormalizedPage {
@@ -330,6 +360,8 @@ function AddPageModal({
 export default function OrganicViralPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('pages');
   const [pages, setPages] = useState<NormalizedPage[]>([]);
+  const [pagePostCounts, setPagePostCounts] = useState<Record<string, number | null>>({});
+  const [pagePostCountsLoading, setPagePostCountsLoading] = useState<Record<string, boolean>>({});
   const [posts, setPosts] = useState<NormalizedPost[]>([]);
   const [highlights, setHighlights] = useState<NormalizedPost[]>([]);
   const [pagesLoading, setPagesLoading] = useState(true);
@@ -355,6 +387,82 @@ export default function OrganicViralPage() {
   const [screenshotTotal, setScreenshotTotal] = useState(0);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [filePreviews, setFilePreviews] = useState<string[]>([]);
+  const pagePostCountsRequestId = useRef(0);
+
+  const navigateToPage = useCallback((pageId: string) => {
+    window.location.href = `/dashboard/organic-viral/pages/${encodeURIComponent(pageId)}`;
+  }, []);
+
+  const loadPagePostCounts = useCallback(async (pagesToLoad: NormalizedPage[]) => {
+    const requestId = pagePostCountsRequestId.current + 1;
+    pagePostCountsRequestId.current = requestId;
+
+    if (pagesToLoad.length === 0) {
+      setPagePostCounts({});
+      setPagePostCountsLoading({});
+      return;
+    }
+
+    setPagePostCountsLoading(
+      Object.fromEntries(pagesToLoad.map((page) => [page.id, true]))
+    );
+
+    const countEntries = await Promise.all(
+      pagesToLoad.map(async (page) => {
+        const response = await fetchViralPosts({
+          pageId: page.id,
+          page: 1,
+          limit: 1,
+          sortBy: 'postedAt',
+        });
+
+        if (!response.success) {
+          return [page.id, null] as const;
+        }
+
+        return [
+          page.id,
+          readPaginationTotal(response) ?? response.data.length,
+        ] as const;
+      })
+    );
+
+    if (pagePostCountsRequestId.current !== requestId) {
+      return;
+    }
+
+    setPagePostCounts(Object.fromEntries(countEntries));
+    setPagePostCountsLoading(
+      Object.fromEntries(pagesToLoad.map((page) => [page.id, false]))
+    );
+  }, []);
+
+  const queueInitialPageScan = useCallback(async (pageId: string) => {
+    const token = await getAccessToken();
+
+    if (!token) {
+      throw new Error('No active session found');
+    }
+
+    const response = await fetch(`${API_URL}/api/v1/organic-viral/scan-queue`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ pageId, scanType: 'full', priority: 1 }),
+    });
+
+    if (!response.ok) {
+      const payload = response.headers.get('content-type')?.includes('application/json')
+        ? asRecord(await response.json())
+        : {};
+
+      throw new Error(
+        readString(payload, ['error', 'message']) || `HTTP error ${response.status}`
+      );
+    }
+  }, []);
 
   const loadPages = useCallback(async () => {
     setPagesLoading(true);
@@ -363,14 +471,19 @@ export default function OrganicViralPage() {
     const response = await fetchMonitoredPages();
 
     if (response.success) {
-      setPages(response.data.map((page) => normalizePage(page)));
+      const normalizedPages = response.data.map((page) => normalizePage(page));
+      setPages(normalizedPages);
+      void loadPagePostCounts(normalizedPages);
     } else {
       setPages([]);
+      pagePostCountsRequestId.current += 1;
+      setPagePostCounts({});
+      setPagePostCountsLoading({});
       setPagesError(response.error || 'Failed to load monitored pages');
     }
 
     setPagesLoading(false);
-  }, []);
+  }, [loadPagePostCounts]);
 
   const loadPosts = useCallback(async () => {
     setPostsLoading(true);
@@ -432,7 +545,25 @@ export default function OrganicViralPage() {
     const response = await addMonitoredPage(pageUrl, pageName || undefined);
 
     if (response.success) {
+      const newPage = normalizePage(response.data);
       setIsAddModalOpen(false);
+      setScanFeedback('Page added. Queueing initial scan...');
+
+      if (newPage.id) {
+        try {
+          await queueInitialPageScan(newPage.id);
+          setScanFeedback('Page added and initial scan queued.');
+        } catch (error) {
+          setScanFeedback(
+            `Page added, but the initial scan could not be queued: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`
+          );
+        }
+      } else {
+        setScanFeedback('Page added, but the initial scan could not be queued: missing page ID.');
+      }
+
       await loadPages();
     } else {
       setAddPageError(response.error || 'Failed to add monitored page');
@@ -586,7 +717,7 @@ export default function OrganicViralPage() {
                   Monitored Pages
                 </h2>
                 <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-                  Add Facebook pages, keep track of last scan times, and remove sources you no longer want to monitor.
+                  Add Facebook pages, keep track of scan activity, and jump into page-level post views.
                 </p>
               </div>
               <div className="rounded-xl bg-[var(--color-surface-1)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
@@ -617,36 +748,111 @@ export default function OrganicViralPage() {
                 {pages.map((page) => (
                   <article
                     key={page.id}
-                    className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => navigateToPage(page.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        navigateToPage(page.id);
+                      }
+                    }}
+                    className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:ring-offset-2 focus:ring-offset-[var(--color-background)]"
                   >
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <h3 className="font-display text-lg font-medium text-[var(--color-text-primary)]">
-                            {page.pageName || page.pageUrl}
-                          </h3>
-                          <span className="rounded-full bg-[var(--color-primary-subtle)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-primary)]">
-                            {page.status || 'active'}
+                    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="font-display text-xl font-semibold text-[var(--color-text-primary)]">
+                              {page.pageName || page.pageUrl}
+                            </h3>
+                            <a
+                              href={page.pageUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(event) => event.stopPropagation()}
+                              className="mt-2 block truncate text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
+                            >
+                              {page.pageUrl}
+                            </a>
+                          </div>
+                          <span
+                            className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(page.status)}`}
+                          >
+                            {formatStatusLabel(page.status)}
                           </span>
                         </div>
-                        <a
-                          href={page.pageUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-2 block truncate text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-                        >
-                          {page.pageUrl}
-                        </a>
-                        <div className="mt-4 flex flex-wrap gap-3 text-sm text-[var(--color-text-muted)]">
-                          <span>Category: {page.pageCategory || 'Unknown'}</span>
-                          <span>Followers: {formatCount(page.followerCount)}</span>
-                          <span>Last scan: {formatDate(page.lastScanAt)}</span>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                          <div className="rounded-xl bg-[var(--color-surface-2)] p-3">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                              Followers
+                            </p>
+                            <p className="mt-2 text-base font-semibold text-[var(--color-text-primary)]">
+                              {formatCount(page.followerCount)}
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-[var(--color-surface-2)] p-3">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                              Posts
+                            </p>
+                            {pagePostCountsLoading[page.id] ? (
+                              <div className="mt-2 flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+                                <div className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
+                                <span>Loading...</span>
+                              </div>
+                            ) : pagePostCounts[page.id] === 0 ? (
+                              <div className="mt-2 flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+                                <div className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--color-border)] border-t-[var(--color-primary)]" />
+                                <span>Awaiting Camoufox scan...</span>
+                              </div>
+                            ) : (
+                              <p className="mt-2 text-base font-semibold text-[var(--color-text-primary)]">
+                                {pagePostCounts[page.id] === null || pagePostCounts[page.id] === undefined
+                                  ? '-'
+                                  : formatCount(pagePostCounts[page.id])}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="rounded-xl bg-[var(--color-surface-2)] p-3">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                              Last Scan
+                            </p>
+                            <p className="mt-2 text-base font-semibold text-[var(--color-text-primary)]">
+                              {formatDate(page.lastScanAt)}
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-[var(--color-surface-2)] p-3">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                              Category
+                            </p>
+                            <p className="mt-2 text-base font-semibold text-[var(--color-text-primary)]">
+                              {page.pageCategory || 'Unknown'}
+                            </p>
+                          </div>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigateToPage(page.id);
+                          }}
+                          className="mt-5 inline-flex items-center text-sm font-semibold text-[var(--color-primary)] hover:text-[var(--color-primary-hover)]"
+                        >
+                          View Posts &rarr;
+                        </button>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => void handleDeletePage(page)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleDeletePage(page);
+                        }}
                         disabled={deletingPageId === page.id}
                         className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-error)] transition-colors hover:bg-[var(--color-error-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
                       >
