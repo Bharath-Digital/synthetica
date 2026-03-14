@@ -23,6 +23,8 @@ import personasRoutes from './routes/personas.js';
 import predictionsRoutes from './routes/predictions.js';
 import adReceptionRoutes from './routes/ad-reception.js';
 import organicViralRoutes from './routes/organic-viral.js';
+import scanQueueRoutes from './routes/scan-queue.js';
+import mediaRoutes from './routes/media.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -78,6 +80,8 @@ app.route('/api/v1/personas', personasRoutes);
 app.route('/api/v1/predictions', predictionsRoutes);
 app.route('/api/v1/ad-reception', adReceptionRoutes);
 app.route('/api/v1/organic-viral', organicViralRoutes);
+app.route('/api/v1/organic-viral', scanQueueRoutes);
+app.route('/api/v1/organic-viral', mediaRoutes);
 
 // 404 handler
 app.notFound((c) => {
