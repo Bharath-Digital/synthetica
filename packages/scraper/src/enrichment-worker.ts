@@ -1,7 +1,14 @@
 #!/usr/bin/env tsx
 
+import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  S3Client,
+  UploadPartCommand,
+} from '@aws-sdk/client-s3';
 import { execFile } from 'child_process';
-import { access, readFile, unlink } from 'fs/promises';
+import { access, open, readFile, stat, unlink } from 'fs/promises';
 import os from 'os';
 import { join } from 'path';
 import pg from 'pg';
@@ -11,6 +18,9 @@ import { normalizeFBUrl, sleep } from './utils.js';
 const DEFAULT_LIMIT = 20;
 const POST_DELAY_MS = 2_000;
 const DEFAULT_API_BASE_URL = 'https://synthetica-api.ashwinsokke.workers.dev';
+const MB = 1024 * 1024;
+const API_UPLOAD_THRESHOLD_BYTES = 100 * MB;
+const MULTIPART_PART_SIZE_BYTES = 50 * MB;
 
 type UploadRouteStyle = 'page-and-post' | 'post-only';
 
@@ -32,7 +42,8 @@ interface PendingPost {
 }
 
 interface DownloadedVideo {
-  buffer: Buffer;
+  filePath: string;
+  sizeBytes: number;
   contentType: string;
   filename: string;
   sourceUrl: string;
@@ -185,7 +196,15 @@ async function getPostsToEnrich(
   return result.rows;
 }
 
-async function downloadFacebookVideo(post: PendingPost): Promise<DownloadedVideo> {
+function getYtDlpFormat(post: PendingPost): string {
+  if (post.post_type === 'reel') {
+    return 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best';
+  }
+
+  return 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best';
+}
+
+async function downloadWithQualityCap(post: PendingPost): Promise<DownloadedVideo> {
   const sourceUrl = normalizeFBUrl(post.post_url);
   const tempFileName = `synthetica-${post.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-${Date.now()}.mp4`;
   const outputPath = join(os.tmpdir(), tempFileName);
@@ -196,7 +215,7 @@ async function downloadFacebookVideo(post: PendingPost): Promise<DownloadedVideo
         'yt-dlp',
         [
           '-f',
-          'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+          getYtDlpFormat(post),
           '--merge-output-format',
           'mp4',
           '-o',
@@ -216,22 +235,23 @@ async function downloadFacebookVideo(post: PendingPost): Promise<DownloadedVideo
     });
 
     await access(outputPath);
-    const buffer = await readFile(outputPath);
+    const fileStats = await stat(outputPath);
 
     return {
-      buffer,
+      filePath: outputPath,
+      sizeBytes: fileStats.size,
       contentType: 'video/mp4',
       filename: 'video.mp4',
       sourceUrl,
     };
   } catch (error) {
+    await unlink(outputPath).catch(() => undefined);
+
     if (error instanceof UnavailableError) {
       throw error;
     }
 
     throw new UnavailableError(`No downloadable Facebook video found for ${sourceUrl}`);
-  } finally {
-    await unlink(outputPath).catch(() => undefined);
   }
 }
 
@@ -260,9 +280,13 @@ function extractUploadKey(payload: unknown): string | null {
 
 function inferUploadKey(post: PendingPost, routeStyle: UploadRouteStyle): string {
   if (routeStyle === 'page-and-post') {
-    return `organic-viral/${post.org_id}/${post.id}/video.mp4`;
+    return buildR2VideoKey(post);
   }
 
+  return buildR2VideoKey(post);
+}
+
+function buildR2VideoKey(post: PendingPost): string {
   return `organic-viral/${post.org_id}/${post.id}/video.mp4`;
 }
 
@@ -272,6 +296,7 @@ async function uploadVideoToApi(
   apiBaseUrl: string,
   apiToken: string
 ): Promise<UploadResult> {
+  const fileBuffer = await readFile(video.filePath);
   const targets: Array<{ style: UploadRouteStyle; url: string }> = [
     {
       style: 'page-and-post',
@@ -285,7 +310,7 @@ async function uploadVideoToApi(
 
   for (const target of targets) {
     const formData = new FormData();
-    formData.append('video', new Blob([video.buffer], { type: video.contentType }), video.filename);
+    formData.append('video', new Blob([fileBuffer], { type: video.contentType }), video.filename);
 
     const response = await fetch(target.url, {
       method: 'POST',
@@ -316,6 +341,117 @@ async function uploadVideoToApi(
   }
 
   throw new RetryableError('No media-upload endpoint accepted the request');
+}
+
+async function uploadToR2Direct(filePath: string, r2Key: string, contentType: string): Promise<string> {
+  const accountId = getRequiredEnv('R2_ACCOUNT_ID');
+  const accessKeyId = getRequiredEnv('R2_ACCESS_KEY_ID');
+  const secretAccessKey = getRequiredEnv('R2_SECRET_ACCESS_KEY');
+  const bucketName = process.env.R2_BUCKET_NAME?.trim() || 'synthetica-assets';
+  const endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
+  const client = new S3Client({
+    region: 'auto',
+    endpoint,
+    credentials: {
+      accessKeyId,
+      secretAccessKey,
+    },
+  });
+  const fileStats = await stat(filePath);
+  const totalParts = Math.ceil(fileStats.size / MULTIPART_PART_SIZE_BYTES);
+  let uploadId: string | undefined;
+
+  const fileHandle = await open(filePath, 'r');
+
+  try {
+    const createResponse = await client.send(
+      new CreateMultipartUploadCommand({
+        Bucket: bucketName,
+        Key: r2Key,
+        ContentType: contentType,
+      })
+    );
+    uploadId = createResponse.UploadId;
+
+    if (!uploadId) {
+      throw new RetryableError(`R2 multipart upload did not return an upload ID for ${r2Key}`);
+    }
+
+    const completedParts: Array<{ ETag: string; PartNumber: number }> = [];
+
+    for (let partIndex = 0; partIndex < totalParts; partIndex += 1) {
+      const partNumber = partIndex + 1;
+      const partOffset = partIndex * MULTIPART_PART_SIZE_BYTES;
+      const bytesToRead = Math.min(MULTIPART_PART_SIZE_BYTES, fileStats.size - partOffset);
+      const chunk = Buffer.allocUnsafe(bytesToRead);
+      const { bytesRead } = await fileHandle.read(chunk, 0, bytesToRead, partOffset);
+
+      if (bytesRead <= 0) {
+        throw new RetryableError(`Unable to read multipart chunk ${partNumber} for ${r2Key}`);
+      }
+
+      const body = bytesRead === chunk.byteLength ? chunk : chunk.subarray(0, bytesRead);
+      console.log(`[multipart] uploading part ${partNumber}/${totalParts} (${body.byteLength} bytes) to ${r2Key}`);
+
+      const uploadPartResponse = await client.send(
+        new UploadPartCommand({
+          Bucket: bucketName,
+          Key: r2Key,
+          UploadId: uploadId,
+          PartNumber: partNumber,
+          Body: body,
+          ContentLength: body.byteLength,
+        })
+      );
+
+      if (!uploadPartResponse.ETag) {
+        throw new RetryableError(`R2 multipart upload did not return an ETag for part ${partNumber}`);
+      }
+
+      completedParts.push({
+        ETag: uploadPartResponse.ETag,
+        PartNumber: partNumber,
+      });
+      console.log(`[multipart] completed part ${partNumber}/${totalParts} for ${r2Key}`);
+    }
+
+    await client.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: bucketName,
+        Key: r2Key,
+        UploadId: uploadId,
+        MultipartUpload: {
+          Parts: completedParts,
+        },
+      })
+    );
+
+    return r2Key;
+  } catch (error) {
+    if (uploadId) {
+      await client
+        .send(
+          new AbortMultipartUploadCommand({
+            Bucket: bucketName,
+            Key: r2Key,
+            UploadId: uploadId,
+          })
+        )
+        .catch((abortError) => {
+          const message = abortError instanceof Error ? abortError.message : String(abortError);
+          console.error(`[multipart] failed to abort ${r2Key}: ${message}`);
+        });
+    }
+
+    if (error instanceof RetryableError) {
+      throw error;
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+    throw new RetryableError(`Direct R2 upload failed for ${r2Key}: ${message}`);
+  } finally {
+    await fileHandle.close();
+  }
 }
 
 async function updatePostAsEnriched(
@@ -380,16 +516,29 @@ async function enrichPost(
     return 'enriched';
   }
 
+  let tempFilePath: string | null = null;
+
   try {
     console.log(`${progressLabel} downloading...`);
-    const video = await downloadFacebookVideo(post);
-    console.log(`${progressLabel} downloaded ${video.buffer.byteLength} bytes from ${video.sourceUrl}`);
+    const video = await downloadWithQualityCap(post);
+    tempFilePath = video.filePath;
+    console.log(`${progressLabel} downloaded ${video.sizeBytes} bytes from ${video.sourceUrl}`);
 
-    console.log(`${progressLabel} uploading...`);
-    const upload = await uploadVideoToApi(post, video, apiBaseUrl, apiToken);
+    if (video.sizeBytes < API_UPLOAD_THRESHOLD_BYTES) {
+      console.log(`${progressLabel} uploading via API...`);
+      const upload = await uploadVideoToApi(post, video, apiBaseUrl, apiToken);
 
-    await updatePostAsEnriched(pool, post, video.sourceUrl, upload.r2VideoKey);
-    console.log(`${progressLabel} uploaded via ${upload.endpoint}`);
+      await updatePostAsEnriched(pool, post, video.sourceUrl, upload.r2VideoKey);
+      console.log(`${progressLabel} uploaded via ${upload.endpoint}`);
+    } else {
+      const r2VideoKey = buildR2VideoKey(post);
+      console.log(`${progressLabel} uploading directly to R2 (${video.sizeBytes} bytes)...`);
+      const uploadedKey = await uploadToR2Direct(video.filePath, r2VideoKey, video.contentType);
+
+      await updatePostAsEnriched(pool, post, video.sourceUrl, uploadedKey);
+      console.log(`${progressLabel} uploaded directly to R2 as ${uploadedKey}`);
+    }
+
     console.log(`${progressLabel} done`);
     return 'enriched';
   } catch (error) {
@@ -403,6 +552,10 @@ async function enrichPost(
     await updatePostStatusSafely(pool, post.id, 'failed', progressLabel);
     console.error(`${progressLabel} failed: ${message}`);
     return 'failed';
+  } finally {
+    if (tempFilePath) {
+      await unlink(tempFilePath).catch(() => undefined);
+    }
   }
 }
 
