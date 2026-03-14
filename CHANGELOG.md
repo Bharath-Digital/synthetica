@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.4.0] - 2026-03-14
+
+### Video Pipeline (Early Morning)
+- Fixed page detail 404 (GET /pages/:id endpoint)
+- Fixed CORS apikey header
+- Fixed health check (NEON_URL -> HYPERDRIVE)
+- Fixed post mappers (8 missing video fields)
+- Added range request support (HTTP 206)
+- Added enrichment API (media-upload DB update, batch transitions)
+- Added enrichment worker CLI (yt-dlp based)
+- Made media route public (no auth for <video src>)
+- Added multipart R2 upload for large videos (>100MB)
+- Added min-likes threshold (200) for enrichment
+
+### Viral Analytics Engine (10 New Features)
+- Viral DNA Extractor - hook/emotion/music decomposition
+- Pre-Viral Radar - velocity tracking with logistic growth curves
+- Cross-Platform Contagion Map - perceptual hash matching
+- Sound Genome Tagger - BPM/genre/mood analysis
+- Engagement Decay Half-Life - exponential decay classification
+- Comment Sentiment Swarm - sentiment distribution + toxicity
+- Hook Pattern Matcher - classify viral hook archetypes
+- Geo-Arbitrage Detector - language detection + untapped geos
+- Hashtag Velocity Tracker - rising/peaked/dying trends
+- Algorithmic Slot Timing - 7x24 heatmap + golden windows
+
+### Infrastructure
+- Batch analyze-all + cron endpoint
+- Consolidated DB migration (9 new tables, 9 indexes)
+- Unified dashboard columns (toggleable, 10 types)
+- 7 new service files (2,594 LOC)
+- Type definitions for all analytics (278 LOC)
+
+### Stats
+- 26 commits, ~8,000 LOC added
+- Built using 15 parallel Codex agents + 5 gap-fill agents
+- Database migration: 19/19 statements clean
+- tsc: 0 errors across API + Dashboard
+
+---
+
 ## [0.8.0] - 2026-03-06
 
 ### Added
