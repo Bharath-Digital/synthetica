@@ -187,7 +187,7 @@ OpenClaw Orchestrator
 └── Sub-agent 3: scrape-page.mjs --page "TheDetoxMama" (Camoufox tab 3)
 ```
 
-- Max 3 parallel tabs (memory/CPU limit on Mac)
+- Max 5 parallel tabs (faster completion = less time on Facebook = lower block risk)
 - Each tab handles one page completely before moving to next
 - Progress updates via beacon system
 - Rate limiting: 2-second delay between post extractions within a page
