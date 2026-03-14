@@ -39,3 +39,4 @@ coverage/
 # Misc
 *.tsbuildinfo
 packages/dashboard/out/
+.worktrees/
