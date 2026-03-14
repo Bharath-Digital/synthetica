@@ -1,11 +1,18 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import {
   addMonitoredPage,
   deleteMonitoredPage,
   fetchMonitoredPages,
-  fetchOptimalTiming,
   fetchViralHighlights,
   fetchViralPosts,
   ingestPostUrls,
@@ -15,20 +22,21 @@ import {
   type ScreenshotIngestResult,
   type OrganicViralHighlight,
   type OrganicViralMonitoredPage,
-  type OrganicViralPost,
-  type OrganicViralTimingSnapshot,
 } from '../../../lib/api';
 import {
-  findGoldenWindowMatch,
-  getHeatmapMaxVelocity,
-  normalizeTimingSnapshot,
-} from '../../../lib/organic-viral-timing';
+  ANALYSIS_DEFINITIONS,
+  DEFAULT_VISIBLE_ANALYSIS_COLUMNS,
+  asRecord,
+  normalizeOrganicViralPost,
+  readNumber,
+  readString,
+  type AnalysisKey,
+  type NormalizedPost,
+} from '../../../lib/organic-viral-normalized';
 import { getAccessToken } from '../../../lib/supabase';
 import CrawlStatus from '../../../components/organic-viral/CrawlStatus';
 
-type TabKey = 'pages' | 'posts' | 'week' | 'timing' | 'crawl';
-
-type RecordLike = Record<string, unknown>;
+type TabKey = 'pages' | 'posts' | 'week' | 'crawl';
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
@@ -45,64 +53,22 @@ interface NormalizedPage {
   status: string | null;
 }
 
-interface NormalizedPost {
-  id: string;
-  pageId: string | null;
-  postUrl: string | null;
-  caption: string | null;
-  postType: string | null;
-  likesCount: number;
-  commentsCount: number;
-  sharesCount: number;
-  viralScore: number;
-  postedAt: string | null;
-  thumbnailUrl: string | null;
-}
-
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'pages', label: 'Monitored Pages' },
   { key: 'posts', label: 'All Posts' },
   { key: 'week', label: 'This Week' },
-  { key: 'timing', label: 'Timing Heatmap' },
   { key: 'crawl', label: '🔗 Crawl Status' },
 ];
 
-const POST_COLUMNS = ['Post', 'Type', 'Likes', 'Comments', 'Shares', 'Viral Score', 'Best Time', 'Posted'];
-const DAY_LABELS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-function asRecord(value: unknown): RecordLike {
-  return value !== null && typeof value === 'object' ? (value as RecordLike) : {};
-}
-
-function readString(record: RecordLike, keys: string[]): string | null {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-
-  return null;
-}
-
-function readNumber(record: RecordLike, keys: string[]): number | null {
-  for (const key of keys) {
-    const value = record[key];
-
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      return value;
-    }
-
-    if (typeof value === 'string' && value.trim().length > 0) {
-      const parsed = Number(value);
-      if (Number.isFinite(parsed)) {
-        return parsed;
-      }
-    }
-  }
-
-  return null;
-}
+const CORE_POST_COLUMNS = [
+  { key: 'post', label: 'Post', align: 'left' as const },
+  { key: 'type', label: 'Type', align: 'center' as const },
+  { key: 'likes', label: 'Likes', align: 'center' as const },
+  { key: 'comments', label: 'Comments', align: 'center' as const },
+  { key: 'shares', label: 'Shares', align: 'center' as const },
+  { key: 'viralScore', label: 'Viral Score', align: 'center' as const },
+  { key: 'posted', label: 'Posted', align: 'center' as const },
+];
 
 function formatDate(value: string | null): string {
   if (!value) {
@@ -138,14 +104,6 @@ function formatScore(value: number): string {
   }
 
   return value.toFixed(3);
-}
-
-function formatVelocity(value: number): string {
-  if (!Number.isFinite(value)) {
-    return '0.0000';
-  }
-
-  return value.toFixed(4);
 }
 
 function truncate(text: string | null, maxLength: number): string {
@@ -194,30 +152,11 @@ function normalizePage(page: OrganicViralMonitoredPage): NormalizedPage {
   };
 }
 
-function normalizePost(post: OrganicViralPost | OrganicViralHighlight | RecordLike): NormalizedPost {
-  const record = asRecord(post);
-  const rawId = record['id'];
-
-  return {
-    id: rawId === undefined || rawId === null ? '' : String(rawId),
-    pageId: readString(record, ['pageId', 'page_id']),
-    postUrl: readString(record, ['postUrl', 'post_url']),
-    caption: readString(record, ['caption', 'content', 'description', 'title']),
-    postType: readString(record, ['postType', 'post_type', 'type']),
-    likesCount: readNumber(record, ['likesCount', 'likes_count', 'likes']) ?? 0,
-    commentsCount: readNumber(record, ['commentsCount', 'comments_count', 'comments']) ?? 0,
-    sharesCount: readNumber(record, ['sharesCount', 'shares_count', 'shares']) ?? 0,
-    viralScore: readNumber(record, ['viralScore', 'viral_score']) ?? 0,
-    postedAt: readString(record, ['postedAt', 'posted_at', 'createdAt', 'created_at']),
-    thumbnailUrl: readString(record, ['thumbnailUrl', 'thumbnail_url']),
-  };
-}
-
 function normalizeHighlights(
   payload: OrganicViralHighlight[] | Record<string, unknown> | null | undefined
 ): NormalizedPost[] {
   if (Array.isArray(payload)) {
-    return payload.map((item) => normalizePost(item));
+    return payload.map((item) => normalizeOrganicViralPost(item));
   }
 
   const record = asRecord(payload);
@@ -225,7 +164,7 @@ function normalizeHighlights(
 
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) {
-      return candidate.map((item) => normalizePost(item as RecordLike));
+      return candidate.map((item) => normalizeOrganicViralPost(item));
     }
   }
 
@@ -272,6 +211,189 @@ function EmptyState({
       {action ? <div className="mt-6 flex justify-center">{action}</div> : null}
     </div>
   );
+}
+
+function formatHalfLifeHours(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return '-';
+  }
+
+  return `${Math.round(value)}h`;
+}
+
+function getVelocityClasses(value: NormalizedPost['analysis']['velocity']): string {
+  switch (value) {
+    case 'green':
+      return 'bg-[var(--color-success-subtle)] text-[var(--color-success)]';
+    case 'yellow':
+      return 'bg-[var(--color-warning-subtle)] text-[var(--color-warning)]';
+    default:
+      return 'bg-[var(--color-error-subtle)] text-[var(--color-error)]';
+  }
+}
+
+function VelocityBadge({ post }: { post: NormalizedPost }) {
+  const icon = post.analysis.velocity === 'green' ? '🟢' : post.analysis.velocity === 'yellow' ? '🟡' : '🔴';
+
+  return (
+    <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${getVelocityClasses(post.analysis.velocity)}`}>
+      <span aria-hidden="true">{icon}</span>
+      {post.analysis.velocityLabel}
+    </span>
+  );
+}
+
+function SentimentDonut({ post }: { post: NormalizedPost }) {
+  const { positive, neutral, negative, label } = post.analysis.sentiment;
+  const gradient = `conic-gradient(
+    var(--color-success) 0 ${positive}%,
+    var(--color-warning) ${positive}% ${positive + neutral}%,
+    var(--color-error) ${positive + neutral}% 100%
+  )`;
+
+  return (
+    <div className="inline-flex items-center gap-3">
+      <div
+        className="relative h-10 w-10 rounded-full"
+        style={{ background: gradient }}
+        aria-hidden="true"
+      >
+        <div className="absolute inset-[4px] rounded-full bg-[var(--color-surface-1)]" />
+      </div>
+      <div className="text-left">
+        <p className="text-xs font-semibold text-[var(--color-text-primary)]">{label}</p>
+        <p className="text-[11px] text-[var(--color-text-muted)]">{positive}/{neutral}/{negative}</p>
+      </div>
+    </div>
+  );
+}
+
+function AnalysisColumnSelector({
+  open,
+  onToggleOpen,
+  selectedColumns,
+  onToggleColumn,
+  onReset,
+}: {
+  open: boolean;
+  onToggleOpen: () => void;
+  selectedColumns: AnalysisKey[];
+  onToggleColumn: (column: AnalysisKey) => void;
+  onReset: () => void;
+}) {
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onToggleOpen}
+        className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)]"
+      >
+        Columns
+        <span className="rounded-full bg-[var(--color-surface-2)] px-2 py-0.5 text-xs text-[var(--color-text-secondary)]">
+          {selectedColumns.length}/{ANALYSIS_DEFINITIONS.length}
+        </span>
+      </button>
+
+      {open ? (
+        <div className="absolute right-0 z-20 mt-2 w-72 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-1)] p-3 shadow-[var(--shadow-lg)]">
+          <div className="mb-3 flex items-center justify-between px-1">
+            <div>
+              <p className="text-sm font-semibold text-[var(--color-text-primary)]">Analysis columns</p>
+              <p className="text-xs text-[var(--color-text-muted)]">Core post metrics stay pinned.</p>
+            </div>
+            <button
+              type="button"
+              onClick={onReset}
+              className="text-xs font-medium text-[var(--color-primary)] hover:text-[var(--color-primary-hover)]"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            {ANALYSIS_DEFINITIONS.map((column) => {
+              const isChecked = selectedColumns.includes(column.key);
+
+              return (
+                <label
+                  key={column.key}
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-[var(--color-surface-2)]"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-[var(--color-text-primary)]">{column.label}</p>
+                    <p className="text-xs text-[var(--color-text-muted)]">{column.shortLabel}</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => onToggleColumn(column.key)}
+                    className="h-4 w-4 rounded border-[var(--color-border)] bg-transparent accent-[var(--color-primary)]"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function renderAnalysisCell(post: NormalizedPost, key: AnalysisKey): ReactNode {
+  switch (key) {
+    case 'dna':
+      return (
+        <span className="inline-flex rounded-full bg-[var(--color-primary-subtle)] px-3 py-1 text-xs font-semibold text-[var(--color-primary)]">
+          {post.analysis.dnaBadge}
+        </span>
+      );
+    case 'velocity':
+      return <VelocityBadge post={post} />;
+    case 'mirrors':
+      return <span className="font-medium text-[var(--color-text-primary)]">{formatCount(post.analysis.mirrorsCount)}</span>;
+    case 'sound':
+      return <span className="text-[var(--color-text-secondary)]">{post.analysis.soundGenre}</span>;
+    case 'halfLife':
+      return <span className="font-semibold text-[var(--color-text-primary)]">{formatHalfLifeHours(post.analysis.halfLifeHours)}</span>;
+    case 'sentiment':
+      return <SentimentDonut post={post} />;
+    case 'hook':
+      return (
+        <span className="inline-flex rounded-full bg-[var(--color-secondary)]/10 px-3 py-1 text-xs font-semibold text-[var(--color-secondary)]">
+          {post.analysis.hookBadge}
+        </span>
+      );
+    case 'geo':
+      return (
+        <div className="flex justify-center gap-1 text-lg">
+          {post.analysis.geoFlags.map((geo) => (
+            <span key={`${post.id}-${geo.code}`} title={geo.label}>
+              {geo.emoji}
+            </span>
+          ))}
+        </div>
+      );
+    case 'hashtags':
+      return (
+        <div className="text-center">
+          <p className="text-xs font-semibold text-[var(--color-text-primary)]">
+            {post.analysis.hashtags.icon} {post.analysis.hashtags.label}
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+            {post.analysis.hashtags.tags.slice(0, 2).join(' ' ) || 'No tags'}
+          </p>
+        </div>
+      );
+    case 'timing':
+      return (
+        <div className="text-center">
+          <p className="text-xs font-semibold text-[var(--color-text-primary)]">⏰ {post.analysis.timing.label}</p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">{post.analysis.timing.window}</p>
+        </div>
+      );
+    default:
+      return null;
+  }
 }
 
 function AddPageModal({
@@ -376,38 +498,6 @@ function AddPageModal({
   );
 }
 
-function TimingBadge({
-  timing,
-  postedAt,
-}: {
-  timing: OrganicViralTimingSnapshot | null;
-  postedAt: string | null;
-}) {
-  const match = findGoldenWindowMatch(postedAt, timing);
-
-  if (!timing || timing.sampleSize === 0) {
-    return (
-      <span className="inline-flex rounded-full bg-[var(--color-surface-2)] px-3 py-1 text-xs font-semibold text-[var(--color-text-muted)]">
-        Analyzing
-      </span>
-    );
-  }
-
-  if (!match) {
-    return (
-      <span className="inline-flex rounded-full bg-[var(--color-surface-2)] px-3 py-1 text-xs font-semibold text-[var(--color-text-secondary)]">
-        Off-slot
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex rounded-full bg-[var(--color-success-subtle)] px-3 py-1 text-xs font-semibold text-[var(--color-success)]">
-      #{match.rank} Golden
-    </span>
-  );
-}
-
 export default function OrganicViralPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('pages');
   const [pages, setPages] = useState<NormalizedPage[]>([]);
@@ -415,15 +505,12 @@ export default function OrganicViralPage() {
   const [pagePostCountsLoading, setPagePostCountsLoading] = useState<Record<string, boolean>>({});
   const [posts, setPosts] = useState<NormalizedPost[]>([]);
   const [highlights, setHighlights] = useState<NormalizedPost[]>([]);
-  const [timing, setTiming] = useState<OrganicViralTimingSnapshot | null>(null);
   const [pagesLoading, setPagesLoading] = useState(true);
   const [postsLoading, setPostsLoading] = useState(true);
   const [highlightsLoading, setHighlightsLoading] = useState(true);
-  const [timingLoading, setTimingLoading] = useState(true);
   const [pagesError, setPagesError] = useState<string | null>(null);
   const [postsError, setPostsError] = useState<string | null>(null);
   const [highlightsError, setHighlightsError] = useState<string | null>(null);
-  const [timingError, setTimingError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isAddingPage, setIsAddingPage] = useState(false);
   const [addPageError, setAddPageError] = useState<string | null>(null);
@@ -442,7 +529,12 @@ export default function OrganicViralPage() {
   const [screenshotTotal, setScreenshotTotal] = useState(0);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [filePreviews, setFilePreviews] = useState<string[]>([]);
+  const [visibleAnalysisColumns, setVisibleAnalysisColumns] = useState<AnalysisKey[]>(
+    DEFAULT_VISIBLE_ANALYSIS_COLUMNS
+  );
+  const [isColumnMenuOpen, setIsColumnMenuOpen] = useState(false);
   const pagePostCountsRequestId = useRef(0);
+  const columnMenuRef = useRef<HTMLDivElement | null>(null);
 
   const navigateToPage = useCallback((pageId: string) => {
     window.location.href = `/dashboard/organic-viral/page-detail?id=${encodeURIComponent(pageId)}`;
@@ -551,7 +643,7 @@ export default function OrganicViralPage() {
     });
 
     if (response.success) {
-      setPosts(response.data.map((post) => normalizePost(post)));
+      setPosts(response.data.map((post) => normalizeOrganicViralPost(post)));
     } else {
       setPosts([]);
       setPostsError(response.error || 'Failed to load viral posts');
@@ -576,25 +668,27 @@ export default function OrganicViralPage() {
     setHighlightsLoading(false);
   }, []);
 
-  const loadTiming = useCallback(async () => {
-    setTimingLoading(true);
-    setTimingError(null);
+  const loadAllData = useCallback(async () => {
+    await Promise.all([loadPages(), loadPosts(), loadHighlights()]);
+  }, [loadHighlights, loadPages, loadPosts]);
 
-    const response = await fetchOptimalTiming();
-
-    if (response.success) {
-      setTiming(normalizeTimingSnapshot(response.data));
-    } else {
-      setTiming(null);
-      setTimingError(response.error || 'Failed to load timing heatmap');
-    }
-
-    setTimingLoading(false);
+  const handleToggleAnalysisColumn = useCallback((column: AnalysisKey) => {
+    startTransition(() => {
+      setVisibleAnalysisColumns((current) =>
+        current.includes(column)
+          ? current.filter((item) => item !== column)
+          : ANALYSIS_DEFINITIONS
+              .map((item) => item.key)
+              .filter((item) => item === column || current.includes(item))
+      );
+    });
   }, []);
 
-  const loadAllData = useCallback(async () => {
-    await Promise.all([loadPages(), loadPosts(), loadHighlights(), loadTiming()]);
-  }, [loadHighlights, loadPages, loadPosts, loadTiming]);
+  const handleResetAnalysisColumns = useCallback(() => {
+    startTransition(() => {
+      setVisibleAnalysisColumns(DEFAULT_VISIBLE_ANALYSIS_COLUMNS);
+    });
+  }, []);
 
   useEffect(() => {
     void loadAllData();
@@ -606,10 +700,30 @@ export default function OrganicViralPage() {
     return () => clearInterval(tokenRefresh);
   }, [loadAllData]);
 
+  useEffect(() => {
+    if (!isColumnMenuOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!columnMenuRef.current?.contains(event.target as Node)) {
+        setIsColumnMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('mousedown', handlePointerDown);
+
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [isColumnMenuOpen]);
+
   const pageNameById = new Map(
     pages.map((page) => [page.id, page.pageName || page.pageUrl] as const)
   );
-  const heatmapMaxVelocity = getHeatmapMaxVelocity(timing);
+  const visibleAnalysisDefinitions = ANALYSIS_DEFINITIONS.filter((column) =>
+    visibleAnalysisColumns.includes(column.key)
+  );
 
   const handleAddPage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -959,12 +1073,26 @@ export default function OrganicViralPage() {
         {activeTab === 'posts' ? (
           <div className="surface overflow-hidden">
             <div className="border-b border-[var(--color-border-subtle)] px-6 py-5">
-              <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
-                All Posts
-              </h2>
-              <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-                Latest scanned posts sorted by post date.
-              </p>
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
+                    All Posts
+                  </h2>
+                  <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+                    Latest scanned posts sorted by post date.
+                  </p>
+                </div>
+
+                <div ref={columnMenuRef}>
+                  <AnalysisColumnSelector
+                    open={isColumnMenuOpen}
+                    onToggleOpen={() => setIsColumnMenuOpen((current) => !current)}
+                    selectedColumns={visibleAnalysisColumns}
+                    onToggleColumn={handleToggleAnalysisColumn}
+                    onReset={handleResetAnalysisColumns}
+                  />
+                </div>
+              </div>
             </div>
 
             {postsError ? (
@@ -985,12 +1113,17 @@ export default function OrganicViralPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-[var(--color-border)] text-left text-[var(--color-text-muted)]">
-                      {POST_COLUMNS.map((column, index) => (
+                      {CORE_POST_COLUMNS.map((column, index) => (
                         <th
-                          key={column}
+                          key={column.key}
                           className={`px-6 py-4 font-medium ${index === 0 ? '' : 'text-center'}`}
                         >
-                          {column}
+                          {column.label}
+                        </th>
+                      ))}
+                      {visibleAnalysisDefinitions.map((column) => (
+                        <th key={column.key} className="px-6 py-4 text-center font-medium">
+                          {column.shortLabel}
                         </th>
                       ))}
                     </tr>
@@ -1044,148 +1177,18 @@ export default function OrganicViralPage() {
                         <td className="px-6 py-4 text-center align-top font-semibold text-[var(--color-primary)]">
                           {formatScore(post.viralScore)}
                         </td>
-                        <td className="px-6 py-4 text-center align-top">
-                          <div className="flex flex-col items-center gap-2">
-                            <TimingBadge timing={timing} postedAt={post.postedAt} />
-                            {findGoldenWindowMatch(post.postedAt, timing) ? (
-                              <span className="text-xs text-[var(--color-text-muted)]">
-                                {findGoldenWindowMatch(post.postedAt, timing)?.label}
-                              </span>
-                            ) : timing?.goldenWindows[0] ? (
-                              <span className="text-xs text-[var(--color-text-muted)]">
-                                Best: {timing.goldenWindows[0].label}
-                              </span>
-                            ) : null}
-                          </div>
-                        </td>
                         <td className="px-6 py-4 text-center align-top text-[var(--color-text-secondary)]">
                           {formatDate(post.postedAt)}
                         </td>
+                        {visibleAnalysisDefinitions.map((column) => (
+                          <td key={`${post.id}-${column.key}`} className="px-6 py-4 text-center align-top">
+                            {renderAnalysisCell(post, column.key)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
-            )}
-          </div>
-        ) : null}
-
-        {activeTab === 'timing' ? (
-          <div className="surface overflow-hidden">
-            <div className="border-b border-[var(--color-border-subtle)] px-6 py-5">
-              <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
-                Algorithmic Slot Timing
-              </h2>
-              <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-                Average hourly viral velocity by day and hour. Golden windows highlight the three strongest posting slots in UTC.
-              </p>
-            </div>
-
-            {timingError ? (
-              <div className="m-6 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
-                {timingError}
-              </div>
-            ) : null}
-
-            {timingLoading ? (
-              <Spinner label="Computing optimal timing..." />
-            ) : !timing || timing.sampleSize === 0 ? (
-              <EmptyState
-                title="Not enough timing data yet"
-                description="Scan and ingest posts with published timestamps to unlock the slot heatmap and golden windows."
-              />
-            ) : (
-              <div className="p-6">
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
-                  <div className="overflow-hidden rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
-                    <div className="grid grid-cols-[64px_repeat(24,minmax(0,1fr))] gap-px bg-[var(--color-border-subtle)] p-px text-[11px]">
-                      <div className="flex items-center justify-center bg-[var(--color-surface-2)] px-2 py-3 font-semibold uppercase tracking-[0.16em] text-[var(--color-text-muted)]">
-                        Day
-                      </div>
-                      {Array.from({ length: 24 }, (_, hour) => (
-                        <div
-                          key={`hour-${hour}`}
-                          className="flex items-center justify-center bg-[var(--color-surface-2)] px-1 py-3 font-semibold text-[var(--color-text-muted)]"
-                        >
-                          {hour}
-                        </div>
-                      ))}
-
-                      {timing.heatmap.map((row, day) => (
-                        <Fragment key={`day-${day}`}>
-                          <div className="flex items-center justify-center bg-[var(--color-surface-2)] px-2 py-3 font-semibold text-[var(--color-text-secondary)]">
-                            {DAY_LABELS_SHORT[day]}
-                          </div>
-                          {row.map((slot) => {
-                            const intensity =
-                              heatmapMaxVelocity > 0 ? Math.min(slot.avgVelocity / heatmapMaxVelocity, 1) : 0;
-                            const backgroundColor = slot.isGoldenWindow
-                              ? `rgba(34, 197, 94, ${0.18 + intensity * 0.52})`
-                              : `rgba(245, 183, 73, ${0.08 + intensity * 0.72})`;
-
-                            return (
-                              <div
-                                key={`${slot.day}-${slot.hour}`}
-                                title={`${slot.label} | Avg velocity ${formatVelocity(slot.avgVelocity)} | ${slot.postCount} posts`}
-                                className={`group relative flex aspect-square items-center justify-center px-1 py-2 text-center text-[10px] font-semibold ${
-                                  slot.isGoldenWindow
-                                    ? 'text-[var(--color-success)]'
-                                    : 'text-[var(--color-text-secondary)]'
-                                }`}
-                                style={{ backgroundColor }}
-                              >
-                                <span>{slot.postCount > 0 ? formatVelocity(slot.avgVelocity) : '-'}</span>
-                                {slot.isGoldenWindow ? (
-                                  <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--color-success)]" />
-                                ) : null}
-                              </div>
-                            );
-                          })}
-                        </Fragment>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5">
-                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-                        Golden Windows
-                      </p>
-                      <div className="mt-4 space-y-3">
-                        {timing.goldenWindows.map((window) => (
-                          <div
-                            key={`${window.day}-${window.hour}`}
-                            className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] p-4"
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <span className="rounded-full bg-[var(--color-success-subtle)] px-3 py-1 text-xs font-semibold text-[var(--color-success)]">
-                                #{window.rank}
-                              </span>
-                              <span className="text-xs text-[var(--color-text-muted)]">
-                                {window.postCount} posts
-                              </span>
-                            </div>
-                            <p className="mt-3 text-base font-semibold text-[var(--color-text-primary)]">
-                              {window.label}
-                            </p>
-                            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                              Avg velocity {formatVelocity(window.avgVelocity)}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5 text-sm text-[var(--color-text-secondary)]">
-                      <p className="font-semibold text-[var(--color-text-primary)]">
-                        {formatCount(timing.sampleSize)} posts analyzed
-                      </p>
-                      <p className="mt-2">
-                        Last computed {formatDate(timing.computedAt)} using normalized viral-score velocity by publish hour.
-                      </p>
-                    </div>
-                  </div>
-                </div>
               </div>
             )}
           </div>
