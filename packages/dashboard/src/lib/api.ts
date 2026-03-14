@@ -10,6 +10,7 @@ import type {
   AssetUploadResponse,
   Prediction,
   BriefCard,
+  OrganicViralTimingSnapshot as SharedOrganicViralTimingSnapshot,
 } from '@synthetica/shared';
 import { getAccessToken } from './supabase';
 
@@ -138,6 +139,8 @@ export interface OrganicViralScan {
   postsFound?: number;
   [key: string]: unknown;
 }
+
+export type OrganicViralTimingSnapshot = SharedOrganicViralTimingSnapshot;
 
 export interface ViralPostsParams {
   page?: number;
@@ -527,6 +530,21 @@ export async function fetchViralHighlights(): Promise<
 > {
   return fetchApi<OrganicViralHighlight[] | Record<string, unknown>>(
     '/api/v1/organic-viral/highlights'
+  );
+}
+
+export async function fetchOptimalTiming(
+  pageId?: string
+): Promise<ApiResponse<OrganicViralTimingSnapshot | Record<string, unknown>>> {
+  const searchParams = new URLSearchParams();
+
+  if (pageId) {
+    searchParams.set('pageId', pageId);
+  }
+
+  const queryString = searchParams.toString();
+  return fetchApi<OrganicViralTimingSnapshot | Record<string, unknown>>(
+    `/api/v1/organic-viral/timing/optimal${queryString ? `?${queryString}` : ''}`
   );
 }
 

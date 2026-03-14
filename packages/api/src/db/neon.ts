@@ -8,6 +8,9 @@ import type {
   DemographicTelecom,
   DemographicRBIConfidence,
   FBOrganicPost as SharedFBOrganicPost,
+  OrganicViralGoldenWindow,
+  OrganicViralTimingSlot,
+  OrganicViralTimingSnapshot,
 } from '@synthetica/shared';
 
 // Configure Neon for Cloudflare Workers
@@ -727,6 +730,13 @@ export interface PaginatedFBPosts {
   total: number;
 }
 
+interface TimingSlotAggregate {
+  day: number;
+  hour: number;
+  avgVelocity: number;
+  postCount: number;
+}
+
 const FB_POST_SORT_COLUMNS = {
   postedAt: 'posted_at',
   scrapedAt: 'scraped_at',
@@ -737,6 +747,101 @@ const FB_POST_SORT_COLUMNS = {
   sharesCount: 'shares_count',
   createdAt: 'created_at',
 } as const;
+
+const TIMING_TIMEZONE = 'UTC';
+const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+function formatTimingLabel(day: number, hour: number): string {
+  const dayLabel = DAYS_OF_WEEK[day] ?? `Day ${day}`;
+  const hour12 = hour % 12 || 12;
+  const period = hour >= 12 ? 'PM' : 'AM';
+  return `${dayLabel} ${hour12} ${period} UTC`;
+}
+
+function buildTimingHeatmap(rows: TimingSlotAggregate[]): {
+  heatmap: OrganicViralTimingSlot[][];
+  goldenWindows: OrganicViralGoldenWindow[];
+} {
+  const slotMap = new Map<string, TimingSlotAggregate>();
+
+  for (const row of rows) {
+    slotMap.set(`${row.day}:${row.hour}`, row);
+  }
+
+  const ranked = rows
+    .filter((row) => row.postCount > 0)
+    .slice()
+    .sort((left: TimingSlotAggregate, right: TimingSlotAggregate) => {
+      if (right.avgVelocity !== left.avgVelocity) {
+        return right.avgVelocity - left.avgVelocity;
+      }
+
+      if (right.postCount !== left.postCount) {
+        return right.postCount - left.postCount;
+      }
+
+      if (left.day !== right.day) {
+        return left.day - right.day;
+      }
+
+      return left.hour - right.hour;
+    })
+    .slice(0, 3);
+
+  const goldenKeySet = new Set(ranked.map((row: TimingSlotAggregate) => `${row.day}:${row.hour}`));
+  const goldenWindows: OrganicViralGoldenWindow[] = ranked.map((row: TimingSlotAggregate, index: number) => ({
+    rank: index + 1,
+    day: row.day,
+    hour: row.hour,
+    avgVelocity: row.avgVelocity,
+    postCount: row.postCount,
+    label: formatTimingLabel(row.day, row.hour),
+  }));
+
+  const heatmap = Array.from({ length: 7 }, (_, day) =>
+    Array.from({ length: 24 }, (_, hour) => {
+      const slot = slotMap.get(`${day}:${hour}`);
+      return {
+        day,
+        hour,
+        avgVelocity: slot?.avgVelocity ?? 0,
+        postCount: slot?.postCount ?? 0,
+        isGoldenWindow: goldenKeySet.has(`${day}:${hour}`),
+        label: formatTimingLabel(day, hour),
+      };
+    })
+  );
+
+  return { heatmap, goldenWindows };
+}
+
+function parseTimingJson<T>(value: unknown, fallback: T): T {
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  if (value !== null && value !== undefined) {
+    return value as T;
+  }
+
+  return fallback;
+}
+
+function mapTimingSnapshot(row: Record<string, unknown>): OrganicViralTimingSnapshot {
+  return {
+    orgId: String(row['org_id']),
+    pageId: toNullableString(row['page_id']),
+    timezone: String(row['timezone'] ?? TIMING_TIMEZONE),
+    sampleSize: toNumber(row['sample_size']),
+    computedAt: String(row['computed_at']),
+    heatmap: parseTimingJson<OrganicViralTimingSlot[][]>(row['heatmap'], []),
+    goldenWindows: parseTimingJson<OrganicViralGoldenWindow[]>(row['golden_windows'], []),
+  };
+}
 
 function toNullableString(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
@@ -1145,6 +1250,116 @@ export async function getViralHighlights(
   `;
 
   return rows.map((row) => mapFBOrganicPost(row as Record<string, unknown>));
+}
+
+export async function getOptimalTimingSnapshot(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string,
+  pageId?: string
+): Promise<OrganicViralTimingSnapshot> {
+  const values: NeonParam[] = [orgId];
+  const conditions = ['org_id = $1', 'posted_at IS NOT NULL'];
+
+  if (pageId) {
+    values.push(pageId);
+    conditions.push(`page_id = $${values.length}`);
+  }
+
+  const rows = await sql(
+    `SELECT
+       EXTRACT(DOW FROM posted_at AT TIME ZONE '${TIMING_TIMEZONE}')::int AS day_of_week,
+       EXTRACT(HOUR FROM posted_at AT TIME ZONE '${TIMING_TIMEZONE}')::int AS hour_of_day,
+       AVG(
+         COALESCE(
+           viral_score / GREATEST(
+             EXTRACT(
+               EPOCH FROM (
+                 GREATEST(COALESCE(scraped_at, created_at), posted_at) - posted_at
+               )
+             ) / 3600.0,
+             1
+           ),
+           0
+         )
+       ) AS avg_velocity,
+       COUNT(*)::int AS post_count
+     FROM fb_organic_posts
+     WHERE ${conditions.join(' AND ')}
+     GROUP BY day_of_week, hour_of_day`,
+    values
+  );
+
+  const sampleRows = await sql(
+    `SELECT COUNT(*)::int AS count
+     FROM fb_organic_posts
+     WHERE ${conditions.join(' AND ')}`,
+    values
+  );
+
+  const aggregates = rows.map((row) => ({
+    day: toNumber(row['day_of_week']),
+    hour: toNumber(row['hour_of_day']),
+    avgVelocity: Number(row['avg_velocity'] ?? 0),
+    postCount: toNumber(row['post_count']),
+  }));
+  const { heatmap, goldenWindows } = buildTimingHeatmap(aggregates);
+
+  return upsertOptimalTimingSnapshot(sql, {
+    orgId,
+    pageId: pageId ?? null,
+    timezone: TIMING_TIMEZONE,
+    sampleSize: toNumber(sampleRows[0]?.['count']),
+    heatmap,
+    goldenWindows,
+  });
+}
+
+export async function upsertOptimalTimingSnapshot(
+  sql: NeonQueryFunction<false, false>,
+  snapshot: Omit<OrganicViralTimingSnapshot, 'computedAt'>
+): Promise<OrganicViralTimingSnapshot> {
+  const heatmap = JSON.stringify(snapshot.heatmap);
+  const goldenWindows = JSON.stringify(snapshot.goldenWindows);
+
+  if (snapshot.pageId) {
+    const rows = await sql(
+      `INSERT INTO algo_timing (
+         org_id, page_id, timezone, sample_size, heatmap, golden_windows, computed_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, NOW(), NOW())
+       ON CONFLICT (org_id, page_id) WHERE page_id IS NOT NULL
+       DO UPDATE SET
+         timezone = EXCLUDED.timezone,
+         sample_size = EXCLUDED.sample_size,
+         heatmap = EXCLUDED.heatmap,
+         golden_windows = EXCLUDED.golden_windows,
+         computed_at = NOW(),
+         updated_at = NOW()
+       RETURNING *`,
+      [snapshot.orgId, snapshot.pageId, snapshot.timezone, snapshot.sampleSize, heatmap, goldenWindows]
+    );
+
+    return mapTimingSnapshot(rows[0] as Record<string, unknown>);
+  }
+
+  const rows = await sql(
+    `INSERT INTO algo_timing (
+       org_id, page_id, timezone, sample_size, heatmap, golden_windows, computed_at, updated_at
+     )
+     VALUES ($1, NULL, $2, $3, $4::jsonb, $5::jsonb, NOW(), NOW())
+     ON CONFLICT (org_id) WHERE page_id IS NULL
+     DO UPDATE SET
+       timezone = EXCLUDED.timezone,
+       sample_size = EXCLUDED.sample_size,
+       heatmap = EXCLUDED.heatmap,
+       golden_windows = EXCLUDED.golden_windows,
+       computed_at = NOW(),
+       updated_at = NOW()
+     RETURNING *`,
+    [snapshot.orgId, snapshot.timezone, snapshot.sampleSize, heatmap, goldenWindows]
+  );
+
+  return mapTimingSnapshot(rows[0] as Record<string, unknown>);
 }
 
 export async function createScan(

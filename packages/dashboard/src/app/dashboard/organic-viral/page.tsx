@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   addMonitoredPage,
   deleteMonitoredPage,
   fetchMonitoredPages,
+  fetchOptimalTiming,
   fetchViralHighlights,
   fetchViralPosts,
   ingestPostUrls,
@@ -15,11 +16,17 @@ import {
   type OrganicViralHighlight,
   type OrganicViralMonitoredPage,
   type OrganicViralPost,
+  type OrganicViralTimingSnapshot,
 } from '../../../lib/api';
+import {
+  findGoldenWindowMatch,
+  getHeatmapMaxVelocity,
+  normalizeTimingSnapshot,
+} from '../../../lib/organic-viral-timing';
 import { getAccessToken } from '../../../lib/supabase';
 import CrawlStatus from '../../../components/organic-viral/CrawlStatus';
 
-type TabKey = 'pages' | 'posts' | 'week' | 'crawl';
+type TabKey = 'pages' | 'posts' | 'week' | 'timing' | 'crawl';
 
 type RecordLike = Record<string, unknown>;
 
@@ -56,10 +63,12 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'pages', label: 'Monitored Pages' },
   { key: 'posts', label: 'All Posts' },
   { key: 'week', label: 'This Week' },
+  { key: 'timing', label: 'Timing Heatmap' },
   { key: 'crawl', label: '🔗 Crawl Status' },
 ];
 
-const POST_COLUMNS = ['Post', 'Type', 'Likes', 'Comments', 'Shares', 'Viral Score', 'Posted'];
+const POST_COLUMNS = ['Post', 'Type', 'Likes', 'Comments', 'Shares', 'Viral Score', 'Best Time', 'Posted'];
+const DAY_LABELS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function asRecord(value: unknown): RecordLike {
   return value !== null && typeof value === 'object' ? (value as RecordLike) : {};
@@ -129,6 +138,14 @@ function formatScore(value: number): string {
   }
 
   return value.toFixed(3);
+}
+
+function formatVelocity(value: number): string {
+  if (!Number.isFinite(value)) {
+    return '0.0000';
+  }
+
+  return value.toFixed(4);
 }
 
 function truncate(text: string | null, maxLength: number): string {
@@ -359,6 +376,38 @@ function AddPageModal({
   );
 }
 
+function TimingBadge({
+  timing,
+  postedAt,
+}: {
+  timing: OrganicViralTimingSnapshot | null;
+  postedAt: string | null;
+}) {
+  const match = findGoldenWindowMatch(postedAt, timing);
+
+  if (!timing || timing.sampleSize === 0) {
+    return (
+      <span className="inline-flex rounded-full bg-[var(--color-surface-2)] px-3 py-1 text-xs font-semibold text-[var(--color-text-muted)]">
+        Analyzing
+      </span>
+    );
+  }
+
+  if (!match) {
+    return (
+      <span className="inline-flex rounded-full bg-[var(--color-surface-2)] px-3 py-1 text-xs font-semibold text-[var(--color-text-secondary)]">
+        Off-slot
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex rounded-full bg-[var(--color-success-subtle)] px-3 py-1 text-xs font-semibold text-[var(--color-success)]">
+      #{match.rank} Golden
+    </span>
+  );
+}
+
 export default function OrganicViralPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('pages');
   const [pages, setPages] = useState<NormalizedPage[]>([]);
@@ -366,12 +415,15 @@ export default function OrganicViralPage() {
   const [pagePostCountsLoading, setPagePostCountsLoading] = useState<Record<string, boolean>>({});
   const [posts, setPosts] = useState<NormalizedPost[]>([]);
   const [highlights, setHighlights] = useState<NormalizedPost[]>([]);
+  const [timing, setTiming] = useState<OrganicViralTimingSnapshot | null>(null);
   const [pagesLoading, setPagesLoading] = useState(true);
   const [postsLoading, setPostsLoading] = useState(true);
   const [highlightsLoading, setHighlightsLoading] = useState(true);
+  const [timingLoading, setTimingLoading] = useState(true);
   const [pagesError, setPagesError] = useState<string | null>(null);
   const [postsError, setPostsError] = useState<string | null>(null);
   const [highlightsError, setHighlightsError] = useState<string | null>(null);
+  const [timingError, setTimingError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isAddingPage, setIsAddingPage] = useState(false);
   const [addPageError, setAddPageError] = useState<string | null>(null);
@@ -524,9 +576,25 @@ export default function OrganicViralPage() {
     setHighlightsLoading(false);
   }, []);
 
+  const loadTiming = useCallback(async () => {
+    setTimingLoading(true);
+    setTimingError(null);
+
+    const response = await fetchOptimalTiming();
+
+    if (response.success) {
+      setTiming(normalizeTimingSnapshot(response.data));
+    } else {
+      setTiming(null);
+      setTimingError(response.error || 'Failed to load timing heatmap');
+    }
+
+    setTimingLoading(false);
+  }, []);
+
   const loadAllData = useCallback(async () => {
-    await Promise.all([loadPages(), loadPosts(), loadHighlights()]);
-  }, [loadHighlights, loadPages, loadPosts]);
+    await Promise.all([loadPages(), loadPosts(), loadHighlights(), loadTiming()]);
+  }, [loadHighlights, loadPages, loadPosts, loadTiming]);
 
   useEffect(() => {
     void loadAllData();
@@ -541,6 +609,7 @@ export default function OrganicViralPage() {
   const pageNameById = new Map(
     pages.map((page) => [page.id, page.pageName || page.pageUrl] as const)
   );
+  const heatmapMaxVelocity = getHeatmapMaxVelocity(timing);
 
   const handleAddPage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -975,6 +1044,20 @@ export default function OrganicViralPage() {
                         <td className="px-6 py-4 text-center align-top font-semibold text-[var(--color-primary)]">
                           {formatScore(post.viralScore)}
                         </td>
+                        <td className="px-6 py-4 text-center align-top">
+                          <div className="flex flex-col items-center gap-2">
+                            <TimingBadge timing={timing} postedAt={post.postedAt} />
+                            {findGoldenWindowMatch(post.postedAt, timing) ? (
+                              <span className="text-xs text-[var(--color-text-muted)]">
+                                {findGoldenWindowMatch(post.postedAt, timing)?.label}
+                              </span>
+                            ) : timing?.goldenWindows[0] ? (
+                              <span className="text-xs text-[var(--color-text-muted)]">
+                                Best: {timing.goldenWindows[0].label}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
                         <td className="px-6 py-4 text-center align-top text-[var(--color-text-secondary)]">
                           {formatDate(post.postedAt)}
                         </td>
@@ -982,6 +1065,127 @@ export default function OrganicViralPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {activeTab === 'timing' ? (
+          <div className="surface overflow-hidden">
+            <div className="border-b border-[var(--color-border-subtle)] px-6 py-5">
+              <h2 className="font-display text-xl font-medium text-[var(--color-text-primary)]">
+                Algorithmic Slot Timing
+              </h2>
+              <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+                Average hourly viral velocity by day and hour. Golden windows highlight the three strongest posting slots in UTC.
+              </p>
+            </div>
+
+            {timingError ? (
+              <div className="m-6 rounded-lg bg-[var(--color-error-subtle)] p-3 text-sm text-[var(--color-error)]">
+                {timingError}
+              </div>
+            ) : null}
+
+            {timingLoading ? (
+              <Spinner label="Computing optimal timing..." />
+            ) : !timing || timing.sampleSize === 0 ? (
+              <EmptyState
+                title="Not enough timing data yet"
+                description="Scan and ingest posts with published timestamps to unlock the slot heatmap and golden windows."
+              />
+            ) : (
+              <div className="p-6">
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+                  <div className="overflow-hidden rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
+                    <div className="grid grid-cols-[64px_repeat(24,minmax(0,1fr))] gap-px bg-[var(--color-border-subtle)] p-px text-[11px]">
+                      <div className="flex items-center justify-center bg-[var(--color-surface-2)] px-2 py-3 font-semibold uppercase tracking-[0.16em] text-[var(--color-text-muted)]">
+                        Day
+                      </div>
+                      {Array.from({ length: 24 }, (_, hour) => (
+                        <div
+                          key={`hour-${hour}`}
+                          className="flex items-center justify-center bg-[var(--color-surface-2)] px-1 py-3 font-semibold text-[var(--color-text-muted)]"
+                        >
+                          {hour}
+                        </div>
+                      ))}
+
+                      {timing.heatmap.map((row, day) => (
+                        <Fragment key={`day-${day}`}>
+                          <div className="flex items-center justify-center bg-[var(--color-surface-2)] px-2 py-3 font-semibold text-[var(--color-text-secondary)]">
+                            {DAY_LABELS_SHORT[day]}
+                          </div>
+                          {row.map((slot) => {
+                            const intensity =
+                              heatmapMaxVelocity > 0 ? Math.min(slot.avgVelocity / heatmapMaxVelocity, 1) : 0;
+                            const backgroundColor = slot.isGoldenWindow
+                              ? `rgba(34, 197, 94, ${0.18 + intensity * 0.52})`
+                              : `rgba(245, 183, 73, ${0.08 + intensity * 0.72})`;
+
+                            return (
+                              <div
+                                key={`${slot.day}-${slot.hour}`}
+                                title={`${slot.label} | Avg velocity ${formatVelocity(slot.avgVelocity)} | ${slot.postCount} posts`}
+                                className={`group relative flex aspect-square items-center justify-center px-1 py-2 text-center text-[10px] font-semibold ${
+                                  slot.isGoldenWindow
+                                    ? 'text-[var(--color-success)]'
+                                    : 'text-[var(--color-text-secondary)]'
+                                }`}
+                                style={{ backgroundColor }}
+                              >
+                                <span>{slot.postCount > 0 ? formatVelocity(slot.avgVelocity) : '-'}</span>
+                                {slot.isGoldenWindow ? (
+                                  <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--color-success)]" />
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </Fragment>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5">
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                        Golden Windows
+                      </p>
+                      <div className="mt-4 space-y-3">
+                        {timing.goldenWindows.map((window) => (
+                          <div
+                            key={`${window.day}-${window.hour}`}
+                            className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] p-4"
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="rounded-full bg-[var(--color-success-subtle)] px-3 py-1 text-xs font-semibold text-[var(--color-success)]">
+                                #{window.rank}
+                              </span>
+                              <span className="text-xs text-[var(--color-text-muted)]">
+                                {window.postCount} posts
+                              </span>
+                            </div>
+                            <p className="mt-3 text-base font-semibold text-[var(--color-text-primary)]">
+                              {window.label}
+                            </p>
+                            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                              Avg velocity {formatVelocity(window.avgVelocity)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-5 text-sm text-[var(--color-text-secondary)]">
+                      <p className="font-semibold text-[var(--color-text-primary)]">
+                        {formatCount(timing.sampleSize)} posts analyzed
+                      </p>
+                      <p className="mt-2">
+                        Last computed {formatDate(timing.computedAt)} using normalized viral-score velocity by publish hour.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>
