@@ -5,17 +5,49 @@ import { Hono } from 'hono';
 import type { HonoEnv } from '../types.js';
 import type {
   ApiResponse,
-  PaginatedResponse,
+  CommentSentimentAnalysis,
   FBPostType,
+  GeoArbitrageAnalysis,
+  HashtagVelocityMetric,
+  HookPatternAnalysis,
+  HookPatternType,
+  OrganicViralDecayAnalysis,
+  OrganicViralKeyframe,
   OrganicViralTimingSnapshot,
+  OrganicViralVelocitySnapshot,
+  OrganicViralVelocityRadar,
+  PaginatedResponse,
+  SoundGenome,
+  ViralDNA,
 } from '@synthetica/shared';
 import { generateId, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@synthetica/shared';
+import { createLLMClient } from '../lib/llm.js';
+import {
+  analyzeCommentSentiment,
+  fetchTopPostComments,
+} from '../services/organic-viral/comment-sentiment.js';
+import {
+  buildContagionMap,
+  generatePerceptualHashFromImageUrl,
+  hammingDistance,
+  type ContagionCandidatePost,
+  type ContagionMap,
+} from '../services/organic-viral/contagion.js';
 import { isFacebookUrl, normalizeFBUrl, detectPageFromPostUrl } from '../services/organic-viral/fb-scraper.js';
+import { analyzeGeoArbitrage } from '../services/organic-viral/geo-arbitrage.js';
+import {
+  createHashtagVelocitySnapshot,
+  loadHashtagVelocity,
+} from '../services/organic-viral/hashtags.js';
+import { matchHookPattern } from '../services/organic-viral/hook-pattern-matcher.js';
+import { analyzeSoundGenome } from '../services/organic-viral/sound-genome.js';
+import { buildVelocityRadar, floorToQuarterHour } from '../services/organic-viral/velocity-radar.js';
 import {
   createMonitoredPage,
   getMonitoredPagesByOrg,
   getMonitoredPageById,
   deleteMonitoredPage,
+  getFBPostById,
   getFBPostsByOrg,
   getFBPostsByPage,
   upsertFBPost,
@@ -28,6 +60,28 @@ import {
   type FBOrganicPost,
   type OrganicViralScan,
 } from '../db/neon.js';
+import {
+  insertCommentSentiment,
+  insertEngagementSnapshot,
+  insertGeoArbitrage,
+  insertHookPattern,
+  insertSoundGenome,
+  insertVelocitySnapshot as insertVelocitySnapshotRecord,
+  insertViralDNA,
+  listCommentSentimentByPostId,
+  listEngagementSnapshotsByPostId,
+  listGeoArbitrageByPostId,
+  listHookPatternsByPostId,
+  listSoundGenomeByPostId,
+  listVelocitySnapshotsByPostId,
+  listViralDNAByPostId,
+  type CommentSentimentRecord,
+  type GeoArbitrageRecord,
+  type HookPatternRecord,
+  type SoundGenomeRecord,
+  type VelocitySnapshotRecord,
+  type ViralDNARecord,
+} from '../db/viral-analytics.js';
 
 const app = new Hono<HonoEnv>();
 
@@ -55,6 +109,30 @@ interface PostEnrichmentBody {
   mediaHeight?: number | null;
 }
 
+interface PostVelocityBody {
+  likesCount?: number;
+  viewsCount?: number;
+}
+
+interface PostSentimentBody {
+  force?: boolean;
+}
+
+interface HookPatternBody {
+  caption?: string | null;
+  keyframes?: OrganicViralKeyframe[];
+}
+
+interface ViralDNAAnalysisPayload {
+  hookType: string | null;
+  musicMood: string | null;
+  textOverlayPattern: string | null;
+  emotionalArc: string | null;
+  cutRhythm: string | null;
+  analysisNotes: string | null;
+  keyframes: ViralDNA['keyframes'];
+}
+
 interface BatchAnalyzeBody {
   postIds: Array<number | string>;
 }
@@ -73,6 +151,24 @@ interface OrganicViralPostsQuery {
   minViralScore?: number;
   dateFrom?: string;
   dateTo?: string;
+}
+
+interface ContagionCandidateWithDistance extends ContagionCandidatePost {
+  hammingDistance: number;
+}
+
+interface PostContagionResponse {
+  post: FBOrganicPost;
+  contagion_map: ContagionMap;
+}
+
+interface OrganicViralCommentSentiment extends CommentSentimentAnalysis {
+  id: string;
+  postId: number;
+  orgId: string;
+  pageId: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 const ORGANIC_VIRAL_ANALYSIS_TYPES = [
@@ -122,6 +218,35 @@ function isValidUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function toAbsoluteUrl(value: string | null | undefined, requestUrl: string): string | null {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    return new URL(value, requestUrl).toString();
+  } catch {
+    return null;
+  }
+}
+
+function isSupportedLlmProvider(value: string | undefined): value is 'anthropic' | 'openai' {
+  return value === 'anthropic' || value === 'openai';
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+async function parseOptionalJsonBody<T>(c: { req: { text(): Promise<string> } }): Promise<T> {
+  const raw = await c.req.text();
+  if (!raw.trim()) {
+    return {} as T;
+  }
+
+  return JSON.parse(raw) as T;
 }
 
 function parsePositiveInteger(value: string | undefined, fallback: number): number | null {
@@ -185,6 +310,477 @@ function isNullablePositiveNumber(value: unknown): value is number | null {
 
 function getNeonUrl(env: HonoEnv['Bindings']): string {
   return env.NEON_DATABASE_URL || env.NEON_URL || '';
+}
+
+function toJsonObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function toStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
+}
+
+function estimateViewsCount(
+  post: Pick<FBOrganicPost, 'viewsCount' | 'likesCount' | 'commentsCount' | 'sharesCount' | 'rawEngagement'>
+): number {
+  if (post.viewsCount > 0) {
+    return post.viewsCount;
+  }
+
+  return Math.max(
+    post.likesCount * 12,
+    post.rawEngagement * 4,
+    post.commentsCount * 30,
+    post.sharesCount * 45,
+    post.likesCount,
+  );
+}
+
+function isHookPatternType(value: string): value is HookPatternType {
+  return [
+    'surprise_reveal',
+    'before_after',
+    'challenge_dare',
+    'tutorial',
+    'emotional',
+    'comedy',
+    'transformation',
+  ].includes(value);
+}
+
+function mapStoredViralDNA(record: ViralDNARecord): ViralDNA {
+  const metadata = toJsonObject(record.metadata);
+  const keyframes = Array.isArray(metadata['keyframes'])
+    ? (metadata['keyframes'] as ViralDNA['keyframes'])
+    : [];
+
+  return {
+    id: String(record.id),
+    orgId: String(metadata['orgId'] ?? ''),
+    postId: record.postId,
+    hookType: record.hookStyle,
+    musicMood: toNullableString(metadata['musicMood']),
+    textOverlayPattern: toNullableString(metadata['textOverlayPattern']),
+    emotionalArc: record.storyArc ?? record.primaryEmotion,
+    cutRhythm: record.payoffStyle,
+    analysisNotes: toNullableString(metadata['analysisNotes']),
+    sourceVideoUrl: toNullableString(metadata['sourceVideoUrl']),
+    keyframes,
+    llmProvider: toNullableString(metadata['llmProvider']),
+    llmModel: toNullableString(metadata['llmModel']),
+    analyzedAt: String(metadata['analyzedAt'] ?? record.updatedAt ?? record.createdAt),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function mapVelocitySnapshot(
+  orgId: string,
+  record: VelocitySnapshotRecord
+): OrganicViralVelocitySnapshot {
+  return {
+    id: record.id,
+    orgId,
+    postId: record.postId,
+    likesCount: record.likesCount ?? 0,
+    viewsCount: record.viewsCount ?? 0,
+    bucketAt: record.snapshotAt,
+    capturedAt: record.createdAt,
+  };
+}
+
+function mapStoredSoundGenome(post: FBOrganicPost, record: SoundGenomeRecord): SoundGenome {
+  const metadata = toJsonObject(record.metadata);
+  return {
+    id: String(record.id),
+    orgId: post.orgId,
+    postId: record.postId,
+    sourceUrl: record.soundUrl,
+    status: 'completed',
+    bpm: record.bpm,
+    genre: record.soundType,
+    mood: toNullableString(metadata['mood']),
+    trendingSound:
+      typeof metadata['trendingSound'] === 'boolean' ? (metadata['trendingSound'] as boolean) : null,
+    confidence: toNullableNumber(metadata['confidence']),
+    summary: toNullableString(metadata['summary']),
+    analysis: toJsonObject(metadata['analysis']),
+    error: null,
+    audioExtractedAt: toNullableString(metadata['audioExtractedAt']),
+    analyzedAt: toNullableString(metadata['analyzedAt']) ?? record.updatedAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function mapStoredCommentSentiment(record: CommentSentimentRecord): OrganicViralCommentSentiment {
+  const sampleSize = Math.max(1, record.sampleSize ?? 0);
+  const positive = Math.round((record.positiveRatio ?? 0) * sampleSize);
+  const neutral = Math.round((record.neutralRatio ?? 0) * sampleSize);
+  const negative = Math.max(0, sampleSize - positive - neutral);
+  const themes = [
+    ...toStringArray(record.topPositiveThemes).map((label) => ({ label, count: positive, sentiment: 'positive' as const })),
+    ...toStringArray(record.topNegativeThemes).map((label) => ({ label, count: negative, sentiment: 'negative' as const })),
+  ];
+
+  return {
+    id: String(record.id),
+    postId: record.postId,
+    orgId: '',
+    pageId: '',
+    distribution: {
+      positive,
+      negative,
+      neutral,
+      thirst: 0,
+      controversial: 0,
+    },
+    themes,
+    toxicity: {
+      score: 0,
+      level: 'low',
+      flaggedCount: 0,
+      notes: [],
+    },
+    tagFriend: {
+      density: 0,
+      signal: 'low',
+      taggedComments: 0,
+      totalComments: record.sampleSize ?? 0,
+      examples: [],
+    },
+    analyzedComments: record.sampleSize ?? 0,
+    totalComments: record.sampleSize ?? 0,
+    dominantSentiment:
+      positive > negative ? 'positive' : negative > positive ? 'negative' : 'neutral',
+    analyzedAt: record.updatedAt,
+    samples: [],
+    llmModel: null,
+    source: 'stored',
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function mapStoredHookPattern(post: FBOrganicPost, record: HookPatternRecord): HookPatternAnalysis | null {
+  if (!record.patternType || !isHookPatternType(record.patternType)) {
+    return null;
+  }
+
+  return {
+    id: String(record.id),
+    orgId: post.orgId,
+    postId: record.postId,
+    pattern: record.patternType,
+    confidence: clamp((record.strengthScore ?? 0) / 100, 0, 1),
+    reasoning: record.hookText,
+    remixAngle: 'Reuse the opening structure with a category-specific payoff.',
+    keyframes: [],
+    captionSnapshot: post.caption,
+    analyzedAt: record.updatedAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function mapStoredGeoArbitrage(record: GeoArbitrageRecord): GeoArbitrageAnalysis {
+  return {
+    category: null,
+    textSource: 'insufficient_text',
+    sourceText: null,
+    dominantLanguage: (record.languageCode as GeoArbitrageAnalysis['dominantLanguage']) ?? null,
+    dominantLanguageShare: record.audienceFit ?? 0,
+    detectedLanguages: {},
+    benchmarkLanguages: {},
+    opportunities: record.regionCode
+      ? [{
+          language: (record.languageCode as GeoArbitrageAnalysis['dominantLanguage']) ?? 'en',
+          geo: record.regionName ?? record.regionCode,
+          benchmarkShare: 0,
+          detectedShare: 0,
+          gapShare: 0,
+          opportunityScore: record.engagementLift ?? 0,
+          reason: 'Loaded from stored geo-arbitrage snapshot.',
+        }]
+      : [],
+    flagged: (record.engagementLift ?? 0) > 0,
+    topLanguage: (record.languageCode as GeoArbitrageAnalysis['topLanguage']) ?? null,
+    topGeo: record.regionName ?? record.regionCode,
+    topOpportunityScore: record.engagementLift,
+    analyzedAt: record.updatedAt,
+  };
+}
+
+function mapContagionCandidateRow(row: Record<string, unknown>): ContagionCandidatePost {
+  const post = mapFBOrganicPostRow(row);
+  return {
+    id: post.id,
+    pageId: post.pageId,
+    pageName: toNullableString(row['page_name']),
+    postUrl: post.postUrl,
+    postType: post.postType,
+    caption: post.caption,
+    likesCount: post.likesCount,
+    commentsCount: post.commentsCount,
+    sharesCount: post.sharesCount,
+    viralScore: post.viralScore,
+    thumbnailUrl: post.thumbnailUrl,
+    perceptualHash: post.perceptualHash,
+    postedAt: post.postedAt,
+    scrapedAt: post.scrapedAt,
+    createdAt: post.createdAt,
+  };
+}
+
+async function persistPerceptualHash(
+  sql: NeonQueryFunction<false, false>,
+  postId: string | number,
+  perceptualHash: string
+): Promise<void> {
+  await sql`
+    UPDATE fb_organic_posts
+    SET perceptual_hash = ${perceptualHash}, updated_at = NOW()
+    WHERE id = ${postId}
+  `;
+}
+
+async function ensurePerceptualHash(
+  sql: NeonQueryFunction<false, false>,
+  post: FBOrganicPost
+): Promise<string | null> {
+  if (post.perceptualHash) {
+    return post.perceptualHash;
+  }
+
+  if (!post.thumbnailUrl) {
+    return null;
+  }
+
+  try {
+    const perceptualHash = await generatePerceptualHashFromImageUrl(post.thumbnailUrl);
+    if (perceptualHash) {
+      await persistPerceptualHash(sql, post.id, perceptualHash);
+    }
+    return perceptualHash;
+  } catch (error) {
+    console.warn('[organic-viral] Failed to generate perceptual hash', {
+      postId: post.id,
+      thumbnailUrl: post.thumbnailUrl,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+function hoursBetween(from: string | null, to: string): number {
+  if (!from) {
+    return 0;
+  }
+
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  if (Number.isNaN(start) || Number.isNaN(end)) {
+    return 0;
+  }
+
+  return Math.max(0, (end - start) / 3_600_000);
+}
+
+function classifyHalfLife(halfLifeHours: number | null): OrganicViralDecayAnalysis['classification'] {
+  if (halfLifeHours === null || !Number.isFinite(halfLifeHours) || halfLifeHours <= 0) {
+    return null;
+  }
+
+  if (halfLifeHours < 12) {
+    return 'flash';
+  }
+
+  if (halfLifeHours <= 48) {
+    return 'standard';
+  }
+
+  return 'evergreen';
+}
+
+function buildDecayAnalysis(
+  post: FBOrganicPost,
+  snapshots: Awaited<ReturnType<typeof listEngagementSnapshotsByPostId>>
+): OrganicViralDecayAnalysis {
+  const originAt = post.postedAt ?? snapshots[0]?.snapshotAt ?? null;
+
+  const points = snapshots.map((snapshot, index) => {
+    const previous = index > 0 ? snapshots[index - 1] : null;
+    const ageHours = hoursBetween(originAt, snapshot.snapshotAt);
+    let engagementDelta: number | null = null;
+    let engagementRatePerHour: number | null = null;
+
+    if (previous) {
+      engagementDelta = Math.max(0, (snapshot.reactionsCount ?? 0) - (previous.reactionsCount ?? 0));
+      const deltaHours = hoursBetween(previous.snapshotAt, snapshot.snapshotAt);
+      engagementRatePerHour = deltaHours > 0 ? engagementDelta / deltaHours : null;
+    }
+
+    return {
+      snapshotAt: snapshot.snapshotAt,
+      ageHours,
+      rawEngagement: snapshot.reactionsCount ?? 0,
+      engagementDelta,
+      engagementRatePerHour,
+      predictedRatePerHour: null,
+    };
+  });
+
+  const fitSamples = points.filter(
+    (point) =>
+      point.engagementRatePerHour !== null &&
+      point.engagementRatePerHour > 0 &&
+      point.ageHours >= 0,
+  );
+
+  let lambda: number | null = null;
+  let halfLifeHours: number | null = null;
+  let intercept: number | null = null;
+
+  if (fitSamples.length >= 2) {
+    const sampleCount = fitSamples.length;
+    const sumX = fitSamples.reduce((sum, point) => sum + point.ageHours, 0);
+    const sumY = fitSamples.reduce((sum, point) => sum + Math.log(point.engagementRatePerHour ?? 1), 0);
+    const sumXX = fitSamples.reduce((sum, point) => sum + point.ageHours * point.ageHours, 0);
+    const sumXY = fitSamples.reduce(
+      (sum, point) => sum + point.ageHours * Math.log(point.engagementRatePerHour ?? 1),
+      0,
+    );
+    const denominator = sampleCount * sumXX - sumX * sumX;
+
+    if (denominator !== 0) {
+      const slope = (sampleCount * sumXY - sumX * sumY) / denominator;
+      if (slope < 0) {
+        lambda = -slope;
+        halfLifeHours = Math.log(2) / lambda;
+        intercept = (sumY - slope * sumX) / sampleCount;
+      }
+    }
+  }
+
+  const predictedPoints =
+    intercept === null
+      ? points
+      : points.map((point) => ({
+          ...point,
+          predictedRatePerHour: Math.exp(intercept - (lambda ?? 0) * point.ageHours),
+        }));
+
+  return {
+    postId: post.id,
+    halfLifeHours,
+    lambda,
+    classification: classifyHalfLife(halfLifeHours),
+    snapshotCount: snapshots.length,
+    sampleCount: fitSamples.length,
+    originAt,
+    latestSnapshotAt: snapshots.at(-1)?.snapshotAt ?? null,
+    currentRawEngagement:
+      snapshots.at(-1)?.reactionsCount ?? post.rawEngagement ?? null,
+    points: predictedPoints,
+  };
+}
+
+async function analyzeViralDNA(
+  env: HonoEnv['Bindings'],
+  requestUrl: string,
+  post: FBOrganicPost & { r2VideoUrl?: string | null }
+): Promise<{
+  analysis: ViralDNAAnalysisPayload;
+  provider: string;
+  model: string;
+  sourceVideoUrl: string | null;
+}> {
+  const sourceVideoUrl = toAbsoluteUrl(post.r2VideoUrl || post.mediaUrl || post.postUrl || null, requestUrl);
+  const thumbnailUrl = toAbsoluteUrl(post.thumbnailUrl, requestUrl);
+  const providerOverride = isSupportedLlmProvider(env.LLM_PROVIDER)
+    ? { primaryProvider: env.LLM_PROVIDER }
+    : {};
+  const llmClient = createLLMClient(env, providerOverride);
+  const postSnapshot = {
+    postType: post.postType,
+    caption: post.caption,
+    postedAt: post.postedAt,
+    likesCount: post.likesCount,
+    commentsCount: post.commentsCount,
+    sharesCount: post.sharesCount,
+    viralScore: post.viralScore,
+    mediaType: post.mediaType,
+    mediaUrl: toAbsoluteUrl(post.mediaUrl, requestUrl),
+    thumbnailUrl,
+    sourceVideoUrl,
+  };
+  const userContent: Array<
+    { type: 'text'; text: string } |
+    { type: 'image_url'; imageUrl: string; detail: 'low' }
+  > = [
+    {
+      type: 'text',
+      text: [
+        'Analyze this Facebook organic post and extract its viral DNA.',
+        'Return JSON only with keys: hookType, musicMood, textOverlayPattern, emotionalArc, cutRhythm, analysisNotes, keyframes.',
+        'Set any field to null when the evidence is insufficient.',
+        'Use an empty array for keyframes unless distinct beats can be inferred from the provided evidence.',
+        'Keep analysisNotes concise and evidence-based.',
+        `Post data: ${JSON.stringify(postSnapshot)}`,
+      ].join('\n'),
+    },
+  ];
+
+  if (thumbnailUrl) {
+    userContent.push({
+      type: 'image_url',
+      imageUrl: thumbnailUrl,
+      detail: 'low',
+    });
+  }
+
+  const response = await llmClient.generateJson<ViralDNAAnalysisPayload>(
+    [
+      {
+        role: 'system',
+        content: [
+          'You are a creative strategist extracting repeatable viral creative patterns from social posts.',
+          'Be conservative. Only infer what the post metadata and thumbnail support.',
+          'Prefer null instead of guessing.',
+          'Return valid JSON only.',
+        ].join(' '),
+      },
+      {
+        role: 'user',
+        content: userContent,
+      },
+    ],
+    {
+      temperature: 0.2,
+      maxTokens: 700,
+    },
+  );
+
+  if (!response.parsed) {
+    throw new Error('Failed to parse viral DNA analysis');
+  }
+
+  return {
+    analysis: {
+      hookType: response.parsed.hookType ?? null,
+      musicMood: response.parsed.musicMood ?? null,
+      textOverlayPattern: response.parsed.textOverlayPattern ?? null,
+      emotionalArc: response.parsed.emotionalArc ?? null,
+      cutRhythm: response.parsed.cutRhythm ?? null,
+      analysisNotes: response.parsed.analysisNotes ?? null,
+      keyframes: Array.isArray(response.parsed.keyframes) ? response.parsed.keyframes : [],
+    },
+    provider: response.provider,
+    model: response.model,
+    sourceVideoUrl,
+  };
 }
 
 function parsePostId(value: string | number): number | null {
@@ -729,6 +1325,7 @@ export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost
     postType: String(row['post_type']) as FBOrganicPost['postType'],
     caption: toNullableString(row['caption']),
     likesCount: toNumber(row['likes_count']),
+    viewsCount: toNumber(row['views_count']),
     commentsCount: toNumber(row['comments_count']),
     sharesCount: toNumber(row['shares_count']),
     viralScore: Number(row['viral_score'] ?? 0),
@@ -736,6 +1333,7 @@ export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost
     videoDurationSec: toNullableNumber(row['video_duration_sec']),
     thumbnailUrl: toNullableString(row['thumbnail_url']),
     r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
+    perceptualHash: toNullableString(row['perceptual_hash']),
     mediaType: (row['media_type'] as FBOrganicPost['mediaType']) ?? null,
     mediaUrl: toNullableString(row['media_url']),
     r2VideoKey,
@@ -1312,6 +1910,705 @@ app.get('/posts/:id', async (c) => {
     return c.json<ApiResponse<never>>({
       success: false,
       error: 'Failed to fetch post detail',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/dna - Extract or fetch stored viral DNA analysis
+app.post('/posts/:id/dna', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const existing = await listViralDNAByPostId(sql, post.id);
+    if (existing[0]) {
+      return c.json<ApiResponse<ViralDNA>>({
+        success: true,
+        data: mapStoredViralDNA(existing[0]),
+      });
+    }
+
+    const analysisResult = await analyzeViralDNA(c.env, c.req.url, post);
+    const stored = await insertViralDNA(sql, {
+      postId: post.id,
+      primaryEmotion: analysisResult.analysis.emotionalArc,
+      hookStyle: analysisResult.analysis.hookType,
+      payoffStyle: analysisResult.analysis.cutRhythm,
+      storyArc: analysisResult.analysis.emotionalArc,
+      ctaStyle: analysisResult.analysis.textOverlayPattern,
+      metadata: {
+        orgId: post.orgId,
+        musicMood: analysisResult.analysis.musicMood,
+        textOverlayPattern: analysisResult.analysis.textOverlayPattern,
+        analysisNotes: analysisResult.analysis.analysisNotes,
+        sourceVideoUrl: analysisResult.sourceVideoUrl,
+        keyframes: analysisResult.analysis.keyframes,
+        llmProvider: analysisResult.provider,
+        llmModel: analysisResult.model,
+        analyzedAt: new Date().toISOString(),
+      },
+    });
+
+    return c.json<ApiResponse<ViralDNA>>({
+      success: true,
+      data: mapStoredViralDNA(stored),
+    });
+  } catch (error) {
+    console.error('Error extracting viral DNA:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to extract viral DNA',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/velocity - Capture a velocity snapshot and return radar analysis
+app.post('/posts/:id/velocity', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  let body: PostVelocityBody = {};
+  try {
+    body = await c.req.json<PostVelocityBody>();
+  } catch {
+    body = {};
+  }
+
+  if (body.likesCount !== undefined && !isNonNegativeFiniteNumber(body.likesCount)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'likesCount must be a non-negative number',
+    }, 400);
+  }
+
+  if (body.viewsCount !== undefined && !isNonNegativeFiniteNumber(body.viewsCount)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'viewsCount must be a non-negative number',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    let post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const likesCount = body.likesCount ?? post.likesCount;
+    const providedViewsCount = body.viewsCount ?? post.viewsCount;
+    const viewsCount = providedViewsCount > 0 ? providedViewsCount : estimateViewsCount(post);
+    const viewsEstimated = providedViewsCount <= 0 && viewsCount > 0;
+
+    if (body.likesCount !== undefined || body.viewsCount !== undefined) {
+      const updatedPost = await updatePostEnrichment(sql, post.id, {
+        likesCount,
+        viewsCount,
+      });
+      if (updatedPost) {
+        post = updatedPost;
+      }
+    }
+
+    const bucketAt = floorToQuarterHour(new Date()).toISOString();
+    await insertVelocitySnapshotRecord(sql, {
+      postId: post.id,
+      snapshotAt: bucketAt,
+      minutesSincePublish: post.postedAt ? Math.round(hoursBetween(post.postedAt, bucketAt) * 60) : null,
+      viewsCount,
+      likesCount,
+      commentsCount: post.commentsCount,
+      sharesCount: post.sharesCount,
+    });
+
+    const snapshots = (await listVelocitySnapshotsByPostId(sql, post.id))
+      .slice(0, 96)
+      .map((record) => mapVelocitySnapshot(post.orgId, record));
+
+    const radar = buildVelocityRadar({
+      postId: post.id,
+      likesCount,
+      viewsCount,
+      viewsEstimated,
+      snapshots,
+    });
+
+    return c.json<ApiResponse<OrganicViralVelocityRadar>>({
+      success: true,
+      data: radar,
+    });
+  } catch (error) {
+    console.error('Error building organic viral velocity radar:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to build velocity radar',
+    }, 500);
+  }
+});
+
+// GET /api/v1/organic-viral/posts/:id/contagion - Find similar mirrors by perceptual hash
+app.get('/posts/:id/contagion', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const sourceRows = await sql`
+      SELECT p.*, m.page_name
+      FROM fb_organic_posts p
+      LEFT JOIN monitored_fb_pages m ON m.id = p.page_id
+      WHERE p.id = ${postId}
+      LIMIT 1
+    `;
+    const sourceRow = sourceRows[0];
+
+    if (!sourceRow) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    const sourcePost = mapFBOrganicPostRow(sourceRow as Record<string, unknown>);
+    if (sourcePost.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const sourceHash = await ensurePerceptualHash(sql, sourcePost);
+    const sourceCandidate: ContagionCandidatePost = {
+      ...mapContagionCandidateRow(sourceRow as Record<string, unknown>),
+      perceptualHash: sourceHash,
+    };
+
+    if (!sourceHash) {
+      return c.json<ApiResponse<PostContagionResponse>>({
+        success: true,
+        data: {
+          post: {
+            ...sourcePost,
+            perceptualHash: null,
+            mirrorsCount: 0,
+          },
+          contagion_map: buildContagionMap(sourceCandidate, []),
+        },
+      });
+    }
+
+    const candidateRows = await sql`
+      SELECT p.*, m.page_name
+      FROM fb_organic_posts p
+      LEFT JOIN monitored_fb_pages m ON m.id = p.page_id
+      WHERE p.org_id = ${user.orgId}
+        AND p.id <> ${sourcePost.id}
+        AND p.perceptual_hash IS NOT NULL
+    `;
+
+    const similarPosts = candidateRows
+      .map((row) => mapContagionCandidateRow(row as Record<string, unknown>))
+      .map((candidate) => ({
+        ...candidate,
+        hammingDistance: hammingDistance(sourceHash, candidate.perceptualHash),
+      }))
+      .filter((candidate): candidate is ContagionCandidateWithDistance => candidate.hammingDistance < 10)
+      .sort((left, right) => left.hammingDistance - right.hammingDistance);
+
+    const contagionMap = buildContagionMap(sourceCandidate, similarPosts);
+
+    return c.json<ApiResponse<PostContagionResponse>>({
+      success: true,
+      data: {
+        post: {
+          ...sourcePost,
+          perceptualHash: sourceHash,
+          mirrorsCount: contagionMap.mirrorsCount,
+        },
+        contagion_map: contagionMap,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching contagion map:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch contagion map',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/sound-genome - Analyze a post's sound profile
+app.post('/posts/:id/sound-genome', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const existing = await listSoundGenomeByPostId(sql, post.id);
+    if (existing[0]) {
+      return c.json<ApiResponse<SoundGenome>>({
+        success: true,
+        data: mapStoredSoundGenome(post, existing[0]),
+      });
+    }
+
+    const analysis = await analyzeSoundGenome(c.env, {
+      postUrl: post.postUrl,
+      mediaUrl: post.mediaUrl,
+      r2VideoUrl: post.r2VideoUrl ?? null,
+      caption: post.caption,
+      postType: post.postType,
+    });
+
+    const stored = await insertSoundGenome(sql, {
+      postId: post.id,
+      soundName: analysis.summary,
+      soundCreator: analysis.mood,
+      soundUrl: analysis.sourceUrl,
+      soundType: analysis.genre,
+      bpm: analysis.bpm,
+      isOriginalAudio: analysis.trendingSound ?? false,
+      metadata: {
+        mood: analysis.mood,
+        trendingSound: analysis.trendingSound,
+        confidence: analysis.confidence,
+        summary: analysis.summary,
+        analysis: analysis.analysis,
+        audioExtractedAt: analysis.audioExtractedAt,
+        analyzedAt: analysis.analyzedAt,
+      },
+    });
+
+    return c.json<ApiResponse<SoundGenome>>({
+      success: true,
+      data: mapStoredSoundGenome(post, stored),
+    });
+  } catch (error) {
+    console.error('Error analyzing organic viral sound genome:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to analyze sound genome',
+    }, 500);
+  }
+});
+
+// GET /api/v1/organic-viral/posts/:id/decay - Fit engagement decay and return half-life analysis
+app.get('/posts/:id/decay', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    let snapshots = await listEngagementSnapshotsByPostId(sql, post.id);
+    if (snapshots.length === 0) {
+      await insertEngagementSnapshot(sql, {
+        postId: post.id,
+        snapshotAt: new Date().toISOString(),
+        reactionsCount: post.likesCount,
+        commentsCount: post.commentsCount,
+        sharesCount: post.sharesCount,
+        engagementRate: post.viralScore,
+      });
+      snapshots = await listEngagementSnapshotsByPostId(sql, post.id);
+    }
+
+    return c.json<ApiResponse<OrganicViralDecayAnalysis>>({
+      success: true,
+      data: buildDecayAnalysis(post, snapshots),
+    });
+  } catch (error) {
+    console.error('Error fetching engagement decay analysis:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch engagement decay analysis',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/sentiment - Analyze and persist comment sentiment
+app.post('/posts/:id/sentiment', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  let body: PostSentimentBody = {};
+  if ((c.req.header('content-type') ?? '').includes('application/json')) {
+    try {
+      body = await c.req.json<PostSentimentBody>();
+    } catch {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Invalid JSON body',
+      }, 400);
+    }
+  }
+
+  if (body.force !== undefined && typeof body.force !== 'boolean') {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'force must be a boolean',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const existing = await listCommentSentimentByPostId(sql, post.id);
+    if (existing[0] && body.force !== true) {
+      return c.json<ApiResponse<OrganicViralCommentSentiment>>({
+        success: true,
+        data: {
+          ...mapStoredCommentSentiment(existing[0]),
+          orgId: post.orgId,
+          pageId: post.pageId,
+        },
+      });
+    }
+
+    const fetchedComments = await fetchTopPostComments(post.postUrl, {
+      scraperEndpointUrl: c.env.SCRAPER_ENDPOINT_URL,
+    });
+    const analysis = await analyzeCommentSentiment(fetchedComments.comments, {
+      scraperEndpointUrl: c.env.SCRAPER_ENDPOINT_URL,
+      openaiApiKey: c.env.OPENAI_API_KEY,
+      anthropicApiKey: c.env.ANTHROPIC_API_KEY,
+      totalCommentsHint: post.commentsCount,
+    });
+
+    const total = Math.max(1, analysis.analyzedComments);
+    await insertCommentSentiment(sql, {
+      postId: post.id,
+      positiveRatio: analysis.distribution.positive / total,
+      neutralRatio: analysis.distribution.neutral / total,
+      negativeRatio: analysis.distribution.negative / total,
+      sentimentScore:
+        (analysis.distribution.positive - analysis.distribution.negative) / total,
+      sampleSize: analysis.analyzedComments,
+      topPositiveThemes: analysis.themes
+        .filter((theme) => theme.sentiment === 'positive')
+        .map((theme) => theme.label)
+        .slice(0, 3),
+      topNegativeThemes: analysis.themes
+        .filter((theme) => theme.sentiment === 'negative')
+        .map((theme) => theme.label)
+        .slice(0, 3),
+    });
+
+    return c.json<ApiResponse<OrganicViralCommentSentiment>>({
+      success: true,
+      data: {
+        id: generateId(),
+        postId: post.id,
+        orgId: post.orgId,
+        pageId: post.pageId,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        ...analysis,
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to analyze comment sentiment';
+    const status = /No comments available|Could not fetch public comments/i.test(message) ? 422 : 500;
+
+    console.error('Error analyzing organic viral post sentiment:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: message,
+    }, status);
+  }
+});
+
+// POST /api/v1/organic-viral/posts/:id/hook-pattern - Analyze and store the opening hook pattern
+app.post('/posts/:id/hook-pattern', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  let body: HookPatternBody;
+  try {
+    body = await parseOptionalJsonBody<HookPatternBody>(c);
+  } catch {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Invalid JSON body',
+    }, 400);
+  }
+
+  if (body.caption !== undefined && body.caption !== null && typeof body.caption !== 'string') {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'caption must be a string or null',
+    }, 400);
+  }
+
+  if (body.keyframes !== undefined && !Array.isArray(body.keyframes)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'keyframes must be an array when provided',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const existing = await listHookPatternsByPostId(sql, post.id);
+    if (existing[0] && body.caption === undefined && body.keyframes === undefined) {
+      const stored = mapStoredHookPattern(post, existing[0]);
+      if (stored) {
+        return c.json<ApiResponse<HookPatternAnalysis>>({
+          success: true,
+          data: stored,
+        });
+      }
+    }
+
+    const analysis = await matchHookPattern(c.env, {
+      caption: body.caption !== undefined ? body.caption : post.caption,
+      keyframes: body.keyframes,
+      thumbnailUrl: post.thumbnailUrl,
+      postType: post.postType,
+      videoDurationSec: post.videoDurationSec,
+    });
+
+    const inserted = await insertHookPattern(sql, {
+      postId: post.id,
+      patternType: analysis.pattern,
+      hookText: analysis.captionSnapshot,
+      hookStartMs: 0,
+      hookDurationMs: 3000,
+      visualDevice: analysis.keyframes[0]?.textOverlay ?? null,
+      strengthScore: analysis.confidence * 100,
+    });
+
+    return c.json<ApiResponse<HookPatternAnalysis>>({
+      success: true,
+      data: {
+        id: String(inserted.id),
+        orgId: post.orgId,
+        postId: post.id,
+        pattern: analysis.pattern,
+        confidence: analysis.confidence,
+        reasoning: analysis.reasoning,
+        remixAngle: analysis.remixAngle,
+        keyframes: analysis.keyframes,
+        captionSnapshot: analysis.captionSnapshot,
+        analyzedAt: analysis.analyzedAt,
+        createdAt: inserted.createdAt,
+        updatedAt: inserted.updatedAt,
+      },
+    });
+  } catch (error) {
+    console.error('Error analyzing organic viral hook pattern:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to analyze hook pattern',
+    }, 500);
+  }
+});
+
+// GET /api/v1/organic-viral/posts/:id/geo-arbitrage - Get or compute geo-arbitrage analysis
+app.get('/posts/:id/geo-arbitrage', async (c) => {
+  const user = c.get('user');
+  const postId = c.req.param('id');
+
+  if (!isNonEmptyString(postId)) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Post ID is required',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const post = await getFBPostById(sql, postId);
+
+    if (!post) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Post not found',
+      }, 404);
+    }
+
+    if (post.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Forbidden',
+      }, 403);
+    }
+
+    const existing = await listGeoArbitrageByPostId(sql, post.id);
+    if (existing[0]) {
+      return c.json<ApiResponse<GeoArbitrageAnalysis>>({
+        success: true,
+        data: mapStoredGeoArbitrage(existing[0]),
+      });
+    }
+
+    const page = await getMonitoredPageById(sql, post.pageId);
+    const analysis = analyzeGeoArbitrage({
+      post,
+      pageCategory: page?.pageCategory ?? null,
+      pageName: page?.pageName ?? null,
+    });
+
+    const topOpportunity = analysis.opportunities[0];
+    if (topOpportunity) {
+      await insertGeoArbitrage(sql, {
+        postId: post.id,
+        regionCode: topOpportunity.geo,
+        regionName: topOpportunity.geo,
+        languageCode: topOpportunity.language,
+        engagementLift: topOpportunity.opportunityScore,
+        audienceFit: analysis.dominantLanguageShare,
+      });
+    }
+
+    return c.json<ApiResponse<GeoArbitrageAnalysis>>({
+      success: true,
+      data: analysis,
+    });
+  } catch (error) {
+    console.error('Error fetching post geo-arbitrage:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch geo-arbitrage analysis',
     }, 500);
   }
 });
@@ -1974,6 +3271,59 @@ app.get('/highlights', async (c) => {
     return c.json<ApiResponse<never>>({
       success: false,
       error: 'Failed to fetch viral highlights',
+    }, 500);
+  }
+});
+
+// GET /api/v1/organic-viral/hashtags/velocity - Latest hashtag velocity metrics
+app.get('/hashtags/velocity', async (c) => {
+  const user = c.get('user');
+  const limit = parsePositiveInteger(c.req.query('limit'), 25);
+
+  if (limit === null) {
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'limit must be a positive integer',
+    }, 400);
+  }
+
+  try {
+    const sql = createSql(c.env);
+    const metrics = await loadHashtagVelocity(sql, user.orgId);
+
+    return c.json<ApiResponse<HashtagVelocityMetric[]>>({
+      success: true,
+      data: metrics.slice(0, Math.min(limit, MAX_PAGE_SIZE)),
+    });
+  } catch (error) {
+    console.error('Error fetching hashtag velocity:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch hashtag velocity',
+    }, 500);
+  }
+});
+
+// POST /api/v1/organic-viral/hashtags/velocity/snapshot - Persist latest hashtag velocity metrics
+app.post('/hashtags/velocity/snapshot', async (c) => {
+  const user = c.get('user');
+
+  try {
+    const sql = createSql(c.env);
+    const hashtags = await createHashtagVelocitySnapshot(sql, user.orgId);
+
+    return c.json<ApiResponse<{ snapshotId: string; hashtags: HashtagVelocityMetric[] }>>({
+      success: true,
+      data: {
+        snapshotId: generateId(),
+        hashtags,
+      },
+    });
+  } catch (error) {
+    console.error('Error creating hashtag velocity snapshot:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to create hashtag velocity snapshot',
     }, 500);
   }
 });

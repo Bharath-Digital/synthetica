@@ -501,6 +501,269 @@ export type MonitoredPageStatus = 'active' | 'paused' | 'error' | 'limited_acces
 
 /** Facebook post types */
 export type FBPostType = 'reel' | 'video' | 'photo' | 'text' | 'link' | 'carousel';
+export type PostDecayClassification = 'flash' | 'standard' | 'evergreen';
+
+/** Organic viral hook pattern taxonomy */
+export type HookPatternType =
+  | 'surprise_reveal'
+  | 'before_after'
+  | 'challenge_dare'
+  | 'tutorial'
+  | 'emotional'
+  | 'comedy'
+  | 'transformation';
+
+/** Comment sentiment labels */
+export type CommentSentimentLabel =
+  | 'positive'
+  | 'negative'
+  | 'neutral'
+  | 'thirst'
+  | 'controversial';
+
+/** Aggregate distribution across classified comments */
+export interface CommentSentimentDistribution {
+  positive: number;
+  negative: number;
+  neutral: number;
+  thirst: number;
+  controversial: number;
+}
+
+/** Theme extracted from comment clusters */
+export interface CommentSentimentTheme {
+  label: string;
+  count: number;
+  sentiment: CommentSentimentLabel | 'mixed';
+}
+
+/** Toxicity summary for a comment set */
+export interface CommentToxicitySummary {
+  score: number;
+  level: 'low' | 'moderate' | 'high';
+  flaggedCount: number;
+  notes: string[];
+}
+
+/** Tag-a-friend / mention density signal */
+export interface CommentTagFriendSummary {
+  density: number;
+  signal: 'low' | 'medium' | 'high';
+  taggedComments: number;
+  totalComments: number;
+  examples: string[];
+}
+
+/** Sample classified comment used for detail views */
+export interface CommentSentimentSample {
+  comment: string;
+  author: string | null;
+  sentiment: CommentSentimentLabel;
+  theme: string;
+  toxicity: number;
+  taggedFriend: boolean;
+  likesCount: number | null;
+}
+
+/** Summary embedded onto posts for fast list rendering */
+export interface CommentSentimentSummary {
+  distribution: CommentSentimentDistribution;
+  themes: CommentSentimentTheme[];
+  toxicity: CommentToxicitySummary;
+  tagFriend: CommentTagFriendSummary;
+  analyzedComments: number;
+  totalComments: number;
+  dominantSentiment: CommentSentimentLabel | 'mixed';
+  analyzedAt: string;
+}
+
+/** Full stored analysis payload */
+export interface CommentSentimentAnalysis extends CommentSentimentSummary {
+  samples: CommentSentimentSample[];
+  llmModel: string | null;
+  source: string;
+}
+
+/** Optional visual/audio cues used to classify the opening hook */
+export interface OrganicViralKeyframe {
+  timestampSec: number;
+  imageUrl?: string | null;
+  description?: string | null;
+  textOverlay?: string | null;
+}
+
+/** Stored hook pattern analysis for an organic post */
+export interface HookPatternAnalysis {
+  id: string;
+  orgId: string;
+  postId: number;
+  pattern: HookPatternType;
+  confidence: number;
+  reasoning: string | null;
+  remixAngle: string;
+  keyframes: OrganicViralKeyframe[];
+  captionSnapshot: string | null;
+  analyzedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Sound genome analysis status */
+export type SoundGenomeStatus = 'pending' | 'processing' | 'completed' | 'failed';
+
+/** Structured audio analysis for a post */
+export interface SoundGenome {
+  id: string;
+  orgId: string;
+  postId: number;
+  sourceUrl: string | null;
+  status: SoundGenomeStatus;
+  bpm: number | null;
+  genre: string | null;
+  mood: string | null;
+  trendingSound: boolean | null;
+  confidence: number | null;
+  summary: string | null;
+  analysis: Record<string, unknown>;
+  error: string | null;
+  audioExtractedAt: string | null;
+  analyzedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ViralDNAKeyframe {
+  index: number;
+  timestampSec: number | null;
+}
+
+export interface ViralDNA {
+  id: string;
+  orgId: string;
+  postId: number;
+  hookType: string | null;
+  musicMood: string | null;
+  textOverlayPattern: string | null;
+  emotionalArc: string | null;
+  cutRhythm: string | null;
+  analysisNotes: string | null;
+  sourceVideoUrl: string | null;
+  keyframes: ViralDNAKeyframe[];
+  llmProvider: string | null;
+  llmModel: string | null;
+  analyzedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrganicViralVelocitySnapshot {
+  id: number;
+  orgId: string;
+  postId: number;
+  likesCount: number;
+  viewsCount: number;
+  bucketAt: string;
+  capturedAt: string;
+}
+
+export type OrganicViralVelocityPhase = 'rising' | 'peaking' | 'declining';
+export type OrganicViralVelocitySignal = 'views' | 'likes';
+
+export interface OrganicViralVelocityRadar {
+  postId: number;
+  velocityScore: number;
+  predictedPeak: string | null;
+  phase: OrganicViralVelocityPhase;
+  signal: OrganicViralVelocitySignal;
+  currentLikesCount: number;
+  currentViewsCount: number;
+  viewsEstimated: boolean;
+  sampleCount: number;
+  lastSnapshotAt: string | null;
+  snapshots: OrganicViralVelocitySnapshot[];
+}
+
+export interface EngagementSnapshot {
+  id: number;
+  postId: number;
+  orgId: string;
+  pageId: string;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  rawEngagement: number;
+  snapshotAt: string;
+  createdAt: string;
+}
+
+export interface OrganicViralDecayPoint {
+  snapshotAt: string;
+  ageHours: number;
+  rawEngagement: number;
+  engagementDelta: number | null;
+  engagementRatePerHour: number | null;
+  predictedRatePerHour: number | null;
+}
+
+export interface OrganicViralDecayAnalysis {
+  postId: number;
+  halfLifeHours: number | null;
+  lambda: number | null;
+  classification: PostDecayClassification | null;
+  snapshotCount: number;
+  sampleCount: number;
+  originAt: string | null;
+  latestSnapshotAt: string | null;
+  currentRawEngagement: number | null;
+  points: OrganicViralDecayPoint[];
+}
+
+export interface GeoArbitrageOpportunity {
+  language: Language;
+  geo: string;
+  benchmarkShare: number;
+  detectedShare: number;
+  gapShare: number;
+  opportunityScore: number;
+  reason: string;
+}
+
+export interface GeoArbitrageSummary {
+  flagged: boolean;
+  topLanguage: Language | null;
+  topGeo: string | null;
+  topOpportunityScore: number | null;
+  opportunities: GeoArbitrageOpportunity[];
+  analyzedAt: string | null;
+}
+
+export interface GeoArbitrageAnalysis extends GeoArbitrageSummary {
+  category: string | null;
+  textSource: 'caption_proxy' | 'caption_and_page' | 'page_only' | 'insufficient_text';
+  sourceText: string | null;
+  dominantLanguage: Language | null;
+  dominantLanguageShare: number;
+  detectedLanguages: Partial<Record<Language, number>>;
+  benchmarkLanguages: Partial<Record<Language, number>>;
+}
+
+export type HashtagVelocityTrend = 'rising' | 'peaked' | 'dying';
+
+export interface OrganicViralPostHashtag {
+  hashtag: string;
+  totalPosts: number;
+  totalLikes: number;
+  velocity: number;
+  delta24h: number;
+  trend: HashtagVelocityTrend;
+}
+
+export interface HashtagVelocityMetric extends OrganicViralPostHashtag {
+  orgId: string;
+  posts24h: number;
+  likes24h: number;
+  snapshotAt: string;
+}
 
 /** Scan types */
 export type ViralScanType = 'weekly' | 'on_demand' | 'initial';
@@ -534,6 +797,7 @@ export interface FBOrganicPost {
   postType: FBPostType;
   caption: string | null;
   likesCount: number;
+  viewsCount: number;
   commentsCount: number;
   sharesCount: number;
   viralScore: number;
@@ -541,6 +805,7 @@ export interface FBOrganicPost {
   videoDurationSec: number | null;
   thumbnailUrl: string | null;
   r2ThumbnailKey: string | null;
+  perceptualHash: string | null;
   mediaType: 'video' | 'image' | 'link' | 'carousel' | null;
   mediaUrl: string | null;
   r2VideoKey: string | null;
@@ -552,6 +817,19 @@ export interface FBOrganicPost {
   postedAt: string | null;
   scrapedAt: string;
   scanId: string | null;
+  hasViralDna?: boolean;
+  viralDnaHookType?: string | null;
+  mirrorsCount?: number;
+  soundGenome?: SoundGenome | null;
+  decayHalfLifeHours?: number | null;
+  decayLambda?: number | null;
+  decayClassification?: PostDecayClassification | null;
+  decaySnapshotCount?: number;
+  decayLastSnapshotAt?: string | null;
+  commentSentiment?: CommentSentimentSummary | null;
+  hookPattern?: HookPatternAnalysis | null;
+  geoArbitrage?: GeoArbitrageSummary | null;
+  hashtags?: OrganicViralPostHashtag[];
   createdAt: string;
   updatedAt: string;
 }

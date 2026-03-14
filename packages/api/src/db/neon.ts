@@ -660,6 +660,7 @@ export interface CreateFBOrganicPostInput {
   postType: string;
   caption?: string | null;
   likesCount?: number;
+  viewsCount?: number;
   commentsCount?: number;
   sharesCount?: number;
   viralScore?: number;
@@ -667,6 +668,7 @@ export interface CreateFBOrganicPostInput {
   videoDurationSec?: number | null;
   thumbnailUrl?: string | null;
   r2ThumbnailKey?: string | null;
+  perceptualHash?: string | null;
   postedAt?: string | null;
   scrapedAt?: string;
   scanId?: string | null;
@@ -900,6 +902,7 @@ export function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & 
     postType: String(row['post_type']) as FBOrganicPost['postType'],
     caption: toNullableString(row['caption']),
     likesCount: toNumber(row['likes_count']),
+    viewsCount: toNumber(row['views_count']),
     commentsCount: toNumber(row['comments_count']),
     sharesCount: toNumber(row['shares_count']),
     viralScore: Number(row['viral_score'] ?? 0),
@@ -907,6 +910,7 @@ export function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & 
     videoDurationSec: toNullableNumber(row['video_duration_sec']),
     thumbnailUrl: toNullableString(row['thumbnail_url']),
     r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
+    perceptualHash: toNullableString(row['perceptual_hash']),
     mediaType: (row['media_type'] as FBOrganicPost['mediaType']) ?? null,
     mediaUrl: toNullableString(row['media_url']),
     r2VideoKey,
@@ -1127,14 +1131,14 @@ export async function createFBPost(
   const rows = await sql`
     INSERT INTO fb_organic_posts (
       org_id, page_id, fb_post_id, post_url, post_type, caption,
-      likes_count, comments_count, shares_count, viral_score, raw_engagement,
-      video_duration_sec, thumbnail_url, r2_thumbnail_key, posted_at, scraped_at, scan_id
+      likes_count, views_count, comments_count, shares_count, viral_score, raw_engagement,
+      video_duration_sec, thumbnail_url, r2_thumbnail_key, perceptual_hash, posted_at, scraped_at, scan_id
     )
     VALUES (
       ${post.orgId}, ${post.pageId}, ${post.fbPostId ?? null}, ${post.postUrl}, ${post.postType},
-      ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.commentsCount ?? 0},
+      ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.viewsCount ?? 0}, ${post.commentsCount ?? 0},
       ${post.sharesCount ?? 0}, ${post.viralScore ?? 0}, ${post.rawEngagement ?? 0},
-      ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null},
+      ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null}, ${post.perceptualHash ?? null},
       ${post.postedAt ?? null}, ${post.scrapedAt ?? new Date().toISOString()}, ${post.scanId ?? null}
     )
     RETURNING *
@@ -1150,22 +1154,24 @@ export async function upsertFBPost(
   const rows = await sql`
     INSERT INTO fb_organic_posts (
       org_id, page_id, fb_post_id, post_url, post_type, caption,
-      likes_count, comments_count, shares_count, viral_score, raw_engagement,
-      video_duration_sec, thumbnail_url, r2_thumbnail_key, posted_at, scraped_at, scan_id
+      likes_count, views_count, comments_count, shares_count, viral_score, raw_engagement,
+      video_duration_sec, thumbnail_url, r2_thumbnail_key, perceptual_hash, posted_at, scraped_at, scan_id
     )
     VALUES (
       ${post.orgId}, ${post.pageId}, ${post.fbPostId ?? null}, ${post.postUrl}, ${post.postType},
-      ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.commentsCount ?? 0},
+      ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.viewsCount ?? 0}, ${post.commentsCount ?? 0},
       ${post.sharesCount ?? 0}, ${post.viralScore ?? 0}, ${post.rawEngagement ?? 0},
-      ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null},
+      ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null}, ${post.perceptualHash ?? null},
       ${post.postedAt ?? null}, ${post.scrapedAt ?? new Date().toISOString()}, ${post.scanId ?? null}
     )
     ON CONFLICT (org_id, post_url) DO UPDATE SET
       likes_count = EXCLUDED.likes_count,
+      views_count = EXCLUDED.views_count,
       comments_count = EXCLUDED.comments_count,
       shares_count = EXCLUDED.shares_count,
       viral_score = EXCLUDED.viral_score,
       raw_engagement = EXCLUDED.raw_engagement,
+      perceptual_hash = COALESCE(EXCLUDED.perceptual_hash, fb_organic_posts.perceptual_hash),
       scraped_at = EXCLUDED.scraped_at,
       updated_at = NOW()
     RETURNING *
@@ -1202,6 +1208,21 @@ export async function getFBPostsByOrg(
     posts: rows.map((row) => mapFBOrganicPost(row as Record<string, unknown>)),
     total: toNumber(countRows[0]?.['count']),
   };
+}
+
+export async function getFBPostById(
+  sql: NeonQueryFunction<false, false>,
+  postId: string | number
+): Promise<FBOrganicPost | null> {
+  const rows = await sql`
+    SELECT *
+    FROM fb_organic_posts
+    WHERE id = ${postId}
+    LIMIT 1
+  `;
+
+  const row = rows[0];
+  return row ? mapFBOrganicPost(row as Record<string, unknown>) : null;
 }
 
 export async function getFBPostsByPage(
@@ -1488,10 +1509,12 @@ export interface UpdatePostMediaInput {
 export interface UpdatePostEnrichmentInput {
   caption?: string | null;
   likesCount?: number;
+  viewsCount?: number;
   commentsCount?: number;
   sharesCount?: number;
   viralScore?: number;
   rawEngagement?: number;
+  perceptualHash?: string | null;
   postedAt?: string | null;
   enrichmentStatus?: FBPostEnrichmentStatus;
   enrichedAt?: string | null;
@@ -1630,6 +1653,10 @@ export async function updatePostEnrichment(
     values.push(enrichmentData.likesCount);
     setClauses.push(`likes_count = $${values.length}`);
   }
+  if (enrichmentData.viewsCount !== undefined) {
+    values.push(enrichmentData.viewsCount);
+    setClauses.push(`views_count = $${values.length}`);
+  }
   if (enrichmentData.commentsCount !== undefined) {
     values.push(enrichmentData.commentsCount);
     setClauses.push(`comments_count = $${values.length}`);
@@ -1645,6 +1672,10 @@ export async function updatePostEnrichment(
   if (enrichmentData.rawEngagement !== undefined) {
     values.push(enrichmentData.rawEngagement);
     setClauses.push(`raw_engagement = $${values.length}`);
+  }
+  if (enrichmentData.perceptualHash !== undefined) {
+    values.push(enrichmentData.perceptualHash);
+    setClauses.push(`perceptual_hash = $${values.length}`);
   }
   if (enrichmentData.postedAt !== undefined) {
     values.push(enrichmentData.postedAt);

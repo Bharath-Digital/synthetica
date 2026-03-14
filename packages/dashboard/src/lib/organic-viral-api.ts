@@ -1,4 +1,12 @@
-import type { ApiResponse } from '@synthetica/shared';
+import type {
+  ApiResponse,
+  CommentSentimentAnalysis,
+  GeoArbitrageAnalysis,
+  OrganicViralDecayAnalysis,
+  OrganicViralVelocityRadar,
+  SoundGenome,
+  ViralDNA,
+} from '@synthetica/shared';
 import { getAccessToken } from './supabase';
 
 const API_URL = (
@@ -7,6 +15,15 @@ const API_URL = (
 ).replace(/\/$/, '');
 
 type JsonValue = Record<string, unknown> | unknown[] | null;
+
+export interface OrganicViralCommentSentiment extends CommentSentimentAnalysis {
+  id: string;
+  postId: number;
+  orgId: string;
+  pageId: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Network request failed';
@@ -88,6 +105,7 @@ export async function fetchPagePosts(
     sortBy?: string;
     sortOrder?: string;
     postType?: string;
+    hookPattern?: string;
   } = {}
 ): Promise<ApiResponse<JsonValue>> {
   const queryParts = [`pageId=${encodeURIComponent(pageId)}`];
@@ -112,5 +130,101 @@ export async function fetchPagePosts(
     queryParts.push(`postType=${encodeURIComponent(params.postType)}`);
   }
 
+  if (params.hookPattern) {
+    queryParts.push(`hookPattern=${encodeURIComponent(params.hookPattern)}`);
+  }
+
   return fetchOrganicViralApi<JsonValue>(`/api/v1/organic-viral/posts?${queryParts.join('&')}`);
+}
+
+export async function fetchViralDNA(postId: string): Promise<ApiResponse<ViralDNA>> {
+  return fetchOrganicViralApi<ViralDNA>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/dna`,
+    {
+      method: 'POST',
+    }
+  );
+}
+
+export async function fetchPostVelocity(
+  postId: string,
+  payload?: {
+    likesCount?: number;
+    viewsCount?: number;
+  }
+): Promise<ApiResponse<OrganicViralVelocityRadar>> {
+  return fetchOrganicViralApi<OrganicViralVelocityRadar>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/velocity`,
+    {
+      method: 'POST',
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+    }
+  );
+}
+
+export async function fetchPostContagion(postId: string): Promise<ApiResponse<JsonValue>> {
+  return fetchOrganicViralApi<JsonValue>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/contagion`
+  );
+}
+
+export async function fetchSoundGenome(postId: string): Promise<ApiResponse<SoundGenome>> {
+  return fetchOrganicViralApi<SoundGenome>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/sound-genome`,
+    {
+      method: 'POST',
+    }
+  );
+}
+
+export async function fetchPostDecay(
+  postId: string
+): Promise<ApiResponse<OrganicViralDecayAnalysis>> {
+  return fetchOrganicViralApi<OrganicViralDecayAnalysis>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/decay`
+  );
+}
+
+export async function fetchCommentSentiment(
+  postId: string,
+  options: {
+    force?: boolean;
+  } = {}
+): Promise<ApiResponse<OrganicViralCommentSentiment>> {
+  return fetchOrganicViralApi<OrganicViralCommentSentiment>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/sentiment`,
+    {
+      method: 'POST',
+      body: JSON.stringify(options.force ? { force: true } : {}),
+    }
+  );
+}
+
+export async function analyzeHookPattern(
+  postId: string,
+  payload: {
+    caption?: string | null;
+    keyframes?: Array<{
+      timestampSec: number;
+      imageUrl?: string | null;
+      description?: string | null;
+      textOverlay?: string | null;
+    }>;
+  } = {}
+): Promise<ApiResponse<JsonValue>> {
+  return fetchOrganicViralApi<JsonValue>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/hook-pattern`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function fetchPostGeoArbitrage(
+  postId: string
+): Promise<ApiResponse<GeoArbitrageAnalysis>> {
+  return fetchOrganicViralApi<GeoArbitrageAnalysis>(
+    `/api/v1/organic-viral/posts/${encodeURIComponent(postId)}/geo-arbitrage`
+  );
 }
