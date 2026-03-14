@@ -17,13 +17,10 @@ app.get('/', async (c) => {
   // Check R2 (just verify binding exists)
   checks['r2'] = c.env.SYNTHETICA_ASSETS ? 'ok' : 'error';
 
-  // Check Neon connection
+  // Check Neon/Postgres connection (via Hyperdrive or direct URL)
   try {
-    if (c.env.NEON_URL) {
-      checks['neon'] = 'ok';
-    } else {
-      checks['neon'] = 'error';
-    }
+    const hasDb = !!(c.env.HYPERDRIVE?.connectionString || c.env.NEON_DATABASE_URL || c.env.NEON_URL);
+    checks['neon'] = hasDb ? 'ok' : 'error';
   } catch {
     checks['neon'] = 'error';
   }
