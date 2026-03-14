@@ -25,6 +25,9 @@ import adReceptionRoutes from './routes/ad-reception.js';
 import organicViralRoutes from './routes/organic-viral.js';
 import scanQueueRoutes from './routes/scan-queue.js';
 import mediaRoutes from './routes/media.js';
+import batchScanRoutes from './routes/batch-scan.js';
+import mediaUploadRoutes from './routes/media-upload.js';
+import crawlStatusRoutes from './routes/crawl-status.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -68,6 +71,9 @@ app.use('/api/v1/personas/*', authMiddleware);
 app.use('/api/v1/predictions/*', authMiddleware);
 app.use('/api/v1/ad-reception/*', authMiddleware);
 app.use('/api/v1/organic-viral/*', authMiddleware);
+app.use('/api/v1/batch/*', authMiddleware);
+app.use('/api/v1/media-upload/*', authMiddleware);
+app.use('/api/v1/crawl/*', authMiddleware);
 
 // Mount routes
 app.route('/api/v1/brands', brandsRoutes);
@@ -82,6 +88,9 @@ app.route('/api/v1/ad-reception', adReceptionRoutes);
 app.route('/api/v1/organic-viral', organicViralRoutes);
 app.route('/api/v1/organic-viral', scanQueueRoutes);
 app.route('/api/v1/organic-viral', mediaRoutes);
+app.route('/api/v1/batch', batchScanRoutes);
+app.route('/api/v1/media-upload', mediaUploadRoutes);
+app.route('/api/v1/crawl', crawlStatusRoutes);
 
 // 404 handler
 app.notFound((c) => {
