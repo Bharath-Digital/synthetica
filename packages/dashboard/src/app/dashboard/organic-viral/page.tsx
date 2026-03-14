@@ -847,17 +847,29 @@ export default function OrganicViralPage() {
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void handleDeletePage(page);
-                        }}
-                        disabled={deletingPageId === page.id}
-                        className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-error)] transition-colors hover:bg-[var(--color-error-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {deletingPageId === page.id ? 'Removing...' : 'Delete'}
-                      </button>
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            window.location.href = `/dashboard/organic-viral/pages/${encodeURIComponent(page.id)}`;
+                          }}
+                          className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)]"
+                        >
+                          View Posts →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleDeletePage(page);
+                          }}
+                          disabled={deletingPageId === page.id}
+                          className="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm font-medium text-[var(--color-error)] transition-colors hover:bg-[var(--color-error-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {deletingPageId === page.id ? 'Removing...' : 'Delete'}
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))}
