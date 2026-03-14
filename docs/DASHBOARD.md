@@ -11,8 +11,9 @@
 8. [Settings & Configuration](#settings--configuration)
 9. [Consent Management](#consent-management)
 10. [System Monitoring](#system-monitoring)
-11. [Creative Studio](#creative-studio)
-12. [Core Components](#core-components)
+11. [Organic Viral Dashboard](#organic-viral-dashboard)
+12. [Creative Studio](#creative-studio)
+13. [Core Components](#core-components)
 
 ---
 
@@ -526,6 +527,67 @@ Per-model cost breakdown (GPT-4, Claude, Gemini)
 
 ---
 
+## Organic Viral Dashboard
+
+**URL:** `/dashboard/organic-viral`
+**Files:** `packages/dashboard/src/app/dashboard/organic-viral/page.tsx`, `packages/dashboard/src/app/dashboard/organic-viral/page-detail/page.tsx`
+**Type:** Protected, Facebook organic monitoring and viral analysis
+
+### Overview
+Organic Viral Intelligence monitors Facebook pages and reels, surfaces recent post performance, and opens page-level explorers for deeper analysis. The main route includes four top-level tabs:
+
+1. **Monitored Pages** - connected Facebook pages, scan status, and page-level entry points
+2. **All Posts** - latest scanned posts in a sortable table with toggleable analysis columns
+3. **This Week** - recent highlight cards ranked by viral score
+4. **Crawl Status** - crawler queue and refresh status
+
+### Header Actions
+- **Scan Now** - queues a fresh scan
+- **Bulk Ingest Reels** - opens ingestion modal for pasted URLs or uploaded screenshots
+- **Add Page** - adds a Facebook page to monitoring
+
+### Posts Table View
+**Route:** `/dashboard/organic-viral`
+
+- Lists all tracked Facebook organic posts with engagement and derived viral analytics
+- Core pinned columns: **Post** (caption preview + page + post link), **Type**, **Likes**, **Comments**, **Shares**, **Viral Score**, **Posted**
+- Analysis columns are toggleable from the **Columns** dropdown and can be reset to defaults
+- Default visible analysis columns: **Velocity**, **Hook**, **t½**, **Sentiment**
+
+#### Toggleable Analysis Columns (10)
+1. **DNA** - inferred creative DNA / hook-type badge (for example: surprise, tutorial, challenge)
+2. **Velocity** - icon-coded momentum badge (`🔴` declining, `🟡` peaking, `🟢` rising)
+3. **Mirrors** - estimated count of remixes, reposts, or cross-platform copies
+4. **Sound** - audio genre or mood badge from normalized sound analysis
+5. **t½** - estimated decay half-life in hours for flash-vs-evergreen behavior
+6. **Sentiment** - mini donut chart with positive / neutral / negative breakdown
+7. **Hook** - opening-pattern / hook-archetype badge
+8. **Geo** - language and market flags inferred from caption and geography signals
+9. **Hashtags** - trend badge with top extracted tags (`🚀` rising, `⚡` peak, `📉` dying)
+10. **Timing** - optimal posting-window badge with named time bucket
+
+### Post Detail View
+**Route:** `/dashboard/organic-viral/page-detail?id=...`
+
+- Loads a page-level explorer with page metadata, aggregate stats, sort controls, date filters, viral score filter, and grid/list post views
+- Selecting a post opens a full post detail modal with a video player when playable media is available, or a thumbnail/image fallback
+- The post card shows caption, status, type, likes, comments, shares, viral score, and posted timestamp
+- Current post actions in the implemented UI: **Open on Facebook** and **Download**
+- Analysis area exposes **10 tabs / panels**: DNA, Velocity, Mirrors, Sound, t½, Sentiment, Hook, Geo, Hashtags, Timing
+- Page-level actions on this route: **Scan Now** and **Refresh**
+
+### Hashtag Velocity Tab
+- Backed by the organic-viral hashtag velocity pipeline and `/api/v1/organic-viral/hashtags/velocity`
+- Tracks trending hashtags as **rising**, **peaked**, or **dying**
+- Intended to support a hashtag velocity table and post filtering workflow from hashtag clicks
+
+### Timing Heatmap
+- Backed by `/api/v1/organic-viral/timing/optimal` and the shared organic timing normalization utilities
+- Produces a **7x24** weekly heatmap of posting slots with average velocity and sample counts
+- Includes **golden windows** metadata to highlight the best posting windows for an org or a specific monitored page
+
+---
+
 ## Creative Studio
 
 **URL:** `/dashboard/creative`
@@ -621,4 +683,5 @@ Creative Studio generates and manages multiple creative variants with festival a
 | Settings | `/dashboard/settings` | Configuration |
 | Consent | `/dashboard/consent` | DPDP compliance |
 | Monitoring | `/dashboard/monitoring` | System health |
+| Organic Viral | `/dashboard/organic-viral` | Facebook organic monitoring and viral analytics |
 | Creative | `/dashboard/creative` | Content generation |
