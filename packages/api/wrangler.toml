@@ -21,7 +21,8 @@ database_id = "eb6f819d-c97f-4500-b449-2991f394d41a"
 binding = "SYNTHETICA_ASSETS"
 bucket_name = "synthetica-assets"
 
-# Hyperdrive: proxies Railway Postgres so @neondatabase/serverless works from Workers
+# Hyperdrive: proxies PostgreSQL origin so @neondatabase/serverless works from Workers
+# All infra on Cloudflare (Workers + Pages + D1 + R2 + Hyperdrive)
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "05133c5e4387464997ca4323b5c35782"
