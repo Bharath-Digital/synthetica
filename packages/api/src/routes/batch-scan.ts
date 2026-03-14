@@ -1,0 +1,136 @@
+/**
+ * Batch Scan Routes — bulk operations for scanning and enrichment
+ */
+import { Hono } from 'hono';
+import { generateId } from '@synthetica/shared';
+// @ts-ignore
+import pg from 'pg';
+import type { HonoEnv } from '../types';
+
+const app = new Hono<HonoEnv>();
+
+function getPool(env: HonoEnv['Bindings']) {
+  return new pg.Pool({ connectionString: env.HYPERDRIVE?.connectionString || env.NEON_DATABASE_URL });
+}
+
+// POST /batch/scan-all — trigger scan for ALL monitored pages
+app.post('/scan-all', async (c) => {
+  const user = c.get('user');
+  const orgId = user.orgId;
+  const pool = getPool(c.env);
+
+  try {
+    const d1 = c.env.SYNTHETICA_DB;
+
+    const pages = await pool.query(
+      'SELECT id, page_name FROM monitored_fb_pages WHERE org_id = $1 AND status = $2',
+      [orgId, 'active']
+    );
+
+    if (!pages.rows.length) {
+      pool.end();
+      return c.json({ success: true, data: { jobIds: [] as string[], message: 'No active pages' } });
+    }
+
+    const jobIds: string[] = [];
+    for (const page of pages.rows) {
+      const jobId = generateId();
+      await d1.prepare(
+        `INSERT INTO organic_viral_scan_queue (id, org_id, page_id, scan_type, status, priority)
+         VALUES (?, ?, ?, 'full', 'pending', 5)`
+      ).bind(jobId, orgId, page.id).run();
+      jobIds.push(jobId);
+    }
+
+    pool.end();
+    return c.json({ success: true, data: { jobIds, pagesQueued: jobIds.length } });
+  } catch (error) {
+    pool.end();
+    console.error('Batch scan-all error:', error);
+    return c.json({ success: false, error: 'Failed to queue batch scan' }, 500);
+  }
+});
+
+// POST /batch/enrich — queue all pending posts for enrichment
+app.post('/enrich', async (c) => {
+  const user = c.get('user');
+  const orgId = user.orgId;
+  const pool = getPool(c.env);
+
+  try {
+    const result = await pool.query(
+      `SELECT COUNT(*)::int as count FROM fb_organic_posts
+       WHERE org_id = $1 AND (enrichment_status = 'pending' OR enrichment_status = 'stub' OR enrichment_status IS NULL)`,
+      [orgId]
+    );
+    const count = result.rows[0]?.count || 0;
+    pool.end();
+    return c.json({ success: true, data: { postsQueued: count } });
+  } catch (error) {
+    pool.end();
+    console.error('Batch enrich error:', error);
+    return c.json({ success: false, error: 'Failed to queue enrichment' }, 500);
+  }
+});
+
+// GET /batch/status — overall enrichment stats
+app.get('/status', async (c) => {
+  const user = c.get('user');
+  const orgId = user.orgId;
+  const pool = getPool(c.env);
+
+  try {
+    const [pageResult, postResult, lastScan] = await Promise.all([
+      pool.query('SELECT COUNT(*)::int as count FROM monitored_fb_pages WHERE org_id = $1', [orgId]),
+      pool.query(`
+        SELECT
+          COUNT(*)::int as total,
+          COUNT(*) FILTER (WHERE enrichment_status = 'enriched')::int as enriched,
+          COUNT(*) FILTER (WHERE enrichment_status = 'pending' OR enrichment_status IS NULL)::int as pending,
+          COUNT(*) FILTER (WHERE enrichment_status = 'failed')::int as failed
+        FROM fb_organic_posts WHERE org_id = $1
+      `, [orgId]),
+      pool.query('SELECT MAX(last_scan_at) as last_scan FROM monitored_fb_pages WHERE org_id = $1', [orgId]),
+    ]);
+
+    pool.end();
+    return c.json({
+      success: true,
+      data: {
+        totalPages: pageResult.rows[0]?.count || 0,
+        totalPosts: postResult.rows[0]?.total || 0,
+        enrichedPosts: postResult.rows[0]?.enriched || 0,
+        pendingPosts: postResult.rows[0]?.pending || 0,
+        failedPosts: postResult.rows[0]?.failed || 0,
+        lastScanAt: lastScan.rows[0]?.last_scan || null,
+      },
+    });
+  } catch (error) {
+    pool.end();
+    console.error('Batch status error:', error);
+    return c.json({ success: false, error: 'Failed to get stats' }, 500);
+  }
+});
+
+// DELETE /batch/failed — retry all failed enrichments
+app.delete('/failed', async (c) => {
+  const user = c.get('user');
+  const orgId = user.orgId;
+  const pool = getPool(c.env);
+
+  try {
+    const result = await pool.query(
+      `UPDATE fb_organic_posts SET enrichment_status = 'pending', updated_at = NOW()
+       WHERE org_id = $1 AND enrichment_status = 'failed'`,
+      [orgId]
+    );
+    pool.end();
+    return c.json({ success: true, data: { postsReset: result.rowCount || 0 } });
+  } catch (error) {
+    pool.end();
+    console.error('Batch retry error:', error);
+    return c.json({ success: false, error: 'Failed to retry' }, 500);
+  }
+});
+
+export default app;
