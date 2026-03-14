@@ -3,12 +3,12 @@
  */
 import { neon } from '@neondatabase/serverless';
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import type { HonoEnv } from '../types';
 
 const app = new Hono<HonoEnv>();
 
-// POST /media-upload/:postId — upload video + thumbnail for a post
-app.post('/:postId', async (c) => {
+async function handleMediaUpload(c: Context<HonoEnv>) {
   const user = c.get('user');
   const orgId = user.orgId;
   const postId = c.req.param('postId');
@@ -96,7 +96,13 @@ app.post('/:postId', async (c) => {
     console.error('Media upload error:', error);
     return c.json({ success: false, error: 'Upload failed' }, 500);
   }
-});
+}
+
+// POST /media-upload/:pageId/:postId — upload video + thumbnail for a post
+app.post('/:pageId/:postId', handleMediaUpload);
+
+// POST /media-upload/:postId — backward-compatible upload route
+app.post('/:postId', handleMediaUpload);
 
 // POST /media-upload/batch — bulk upload references
 app.post('/batch', async (c) => {
