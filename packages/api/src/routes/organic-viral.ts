@@ -3315,10 +3315,12 @@ For engagement numbers: convert K to thousands (5.2K=5200), M to millions. If a 
       },
     });
   } catch (error) {
-    console.error('Error processing screenshot:', error);
+    const errMsg = error instanceof Error ? error.message : String(error);
+    const errStack = error instanceof Error ? error.stack : '';
+    console.error('Error processing screenshot:', errMsg, errStack);
     return c.json<ApiResponse<never>>({
       success: false,
-      error: 'Failed to process screenshot',
+      error: `Screenshot processing failed: ${errMsg}`,
     }, 500);
   }
 });
