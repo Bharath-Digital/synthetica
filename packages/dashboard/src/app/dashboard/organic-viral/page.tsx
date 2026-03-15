@@ -1681,12 +1681,18 @@ export default function OrganicViralPage() {
                 ) : null}
 
                 {/* Results */}
-                {!isIngesting && screenshotResults.length > 0 ? (
+                {!isIngesting && (screenshotResults.length > 0 || screenshotErrors.length > 0) ? (
                   <div className="mt-4 space-y-2">
-                    <p className="text-sm font-medium text-[var(--color-success,#10b981)]">
-                      ✅ Processed {screenshotResults.length} screenshot{screenshotResults.length !== 1 ? 's' : ''}
-                      {screenshotErrors.length > 0 ? ` · ${screenshotErrors.length} failed` : ''}
-                    </p>
+                    {screenshotResults.length > 0 ? (
+                      <p className="text-sm font-medium text-[var(--color-success,#10b981)]">
+                        ✅ Processed {screenshotResults.length} screenshot{screenshotResults.length !== 1 ? 's' : ''}
+                        {screenshotErrors.length > 0 ? ` · ${screenshotErrors.length} failed` : ''}
+                      </p>
+                    ) : screenshotErrors.length > 0 ? (
+                      <p className="text-sm font-medium text-[var(--color-error)]">
+                        ❌ All {screenshotErrors.length} screenshot{screenshotErrors.length !== 1 ? 's' : ''} failed
+                      </p>
+                    ) : null}
                     {screenshotResults.map((r, i) => (
                       <div key={i} className="rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-subtle)] p-3">
                         <div className="flex items-start gap-3">
@@ -1736,9 +1742,9 @@ export default function OrganicViralPage() {
                     disabled={isIngesting}
                     className="btn flex-1"
                   >
-                    {screenshotResults.length > 0 ? 'Done' : 'Cancel'}
+                    {screenshotResults.length > 0 || screenshotErrors.length > 0 ? 'Done' : 'Cancel'}
                   </button>
-                  {selectedFiles.length > 0 && screenshotResults.length === 0 ? (
+                  {selectedFiles.length > 0 && screenshotResults.length === 0 && screenshotErrors.length === 0 ? (
                     <button
                       type="button"
                       disabled={isIngesting}

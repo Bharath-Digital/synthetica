@@ -618,13 +618,16 @@ export async function ingestScreenshot(
 
   // Can't use fetchApi directly since it sets Content-Type to application/json
   const apiUrl = API_URL;
-  const token = (await import('./supabase')).supabase.auth.getSession()
-    .then((s) => s.data?.session?.access_token || '');
+  const token = await getAccessToken();
+
+  if (!token) {
+    return { success: false, error: 'Not authenticated — please log in again' };
+  }
 
   const response = await fetch(`${apiUrl}/api/v1/organic-viral/posts/ingest-screenshot`, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${await token}`,
+      'Authorization': `Bearer ${token}`,
     },
     body: formData,
   });
