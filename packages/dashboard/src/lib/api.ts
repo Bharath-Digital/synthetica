@@ -572,6 +572,33 @@ export async function fetchScanHistory(): Promise<ApiResponse<OrganicViralScan[]
   return fetchApi<OrganicViralScan[]>('/api/v1/organic-viral/scans');
 }
 
+export interface BatchScrapeEnrichResult {
+  scanAll?: { jobIds: string[]; pagesQueued: number };
+  enrich?: { postsEnriched: number; postsQueued: number; postsUpdated: number };
+}
+
+export async function triggerBatchScrapeAndEnrich(): Promise<ApiResponse<BatchScrapeEnrichResult>> {
+  const results: BatchScrapeEnrichResult = {};
+
+  // Step 1: Queue scans for all active pages
+  const scanRes = await fetchApi<{ jobIds: string[]; pagesQueued: number }>('/api/v1/batch/scan-all', {
+    method: 'POST',
+  });
+  if (scanRes.success) {
+    results.scanAll = scanRes.data;
+  }
+
+  // Step 2: Queue enrichment for pending posts
+  const enrichRes = await fetchApi<{ postsEnriched: number; postsQueued: number; postsUpdated: number }>('/api/v1/batch/enrich', {
+    method: 'POST',
+  });
+  if (enrichRes.success) {
+    results.enrich = enrichRes.data;
+  }
+
+  return { success: true, data: results };
+}
+
 export interface IngestResult {
   ingestionId: string;
   pageId?: string;

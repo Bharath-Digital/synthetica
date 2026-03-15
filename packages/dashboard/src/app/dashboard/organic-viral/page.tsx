@@ -18,6 +18,7 @@ import {
   ingestPostUrls,
   ingestScreenshot,
   triggerScan,
+  triggerBatchScrapeAndEnrich,
   type IngestResult,
   type ScreenshotIngestResult,
   type OrganicViralHighlight,
@@ -526,6 +527,7 @@ export default function OrganicViralPage() {
   const [addPageError, setAddPageError] = useState<string | null>(null);
   const [deletingPageId, setDeletingPageId] = useState<string | null>(null);
   const [isTriggeringScan, setIsTriggeringScan] = useState(false);
+  const [isScrapeEnriching, setIsScrapeEnriching] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
   const [authToken, setAuthToken] = useState<string>('');
@@ -850,6 +852,26 @@ export default function OrganicViralPage() {
     setIsTriggeringScan(false);
   };
 
+  const handleScrapeAndEnrich = async () => {
+    setIsScrapeEnriching(true);
+    setScanFeedback(null);
+
+    const response = await triggerBatchScrapeAndEnrich();
+
+    if (response.success) {
+      const { scanAll, enrich } = response.data;
+      const parts: string[] = [];
+      if (scanAll) parts.push(`${scanAll.pagesQueued} page scans queued`);
+      if (enrich) parts.push(`${enrich.postsQueued} posts queued for enrichment, ${enrich.postsEnriched} already enriched`);
+      setScanFeedback(`🚀 Scrape & Enrich started: ${parts.join(' · ')}`);
+      await loadAllData();
+    } else {
+      setScanFeedback('Failed to trigger scrape & enrich pipeline');
+    }
+
+    setIsScrapeEnriching(false);
+  };
+
   return (
     <div className="min-h-screen bg-[var(--color-background)] p-6 lg:p-8">
       <header className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -869,6 +891,27 @@ export default function OrganicViralPage() {
         </div>
 
         <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => void handleScrapeAndEnrich()}
+            disabled={isScrapeEnriching}
+            className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <svg
+              className="mr-2 h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+            {isScrapeEnriching ? 'Running...' : 'Scrape & Enrich'}
+          </button>
           <button
             type="button"
             onClick={handleTriggerScan}
