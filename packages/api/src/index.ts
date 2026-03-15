@@ -36,7 +36,9 @@ app.use('*', sentryMiddleware);
 app.use('*', performanceMiddleware);
 app.use('*', logger());
 app.use('*', timing());
-app.use('*', secureHeaders());
+app.use('*', secureHeaders({
+  crossOriginResourcePolicy: 'cross-origin',
+}));
 
 // CORS configuration
 app.use('*', cors({
