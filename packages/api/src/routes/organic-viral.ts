@@ -3125,7 +3125,9 @@ app.post('/posts/ingest-screenshot', async (c) => {
       }, 500);
     }
 
-    const isAnthropic = !c.env.OPENAI_API_KEY && !!c.env.ANTHROPIC_API_KEY;
+    const visionPrompt = `Extract Facebook/Instagram post data from this screenshot. Return ONLY valid JSON, no other text:
+{"pageName":"exact page name shown","caption":"post caption text (first 200 chars)","likes":0,"comments":0,"shares":0,"postType":"photo|video|reel|text|link","postedAgo":"e.g. 3d, 1d, 5h"}
+For engagement numbers: convert K to thousands (5.2K=5200), M to millions. If a field is not visible, use 0 or empty string.`;
 
     let extractedData: {
       pageName: string;
@@ -3137,75 +3139,116 @@ app.post('/posts/ingest-screenshot', async (c) => {
       postedAgo: string;
     };
 
-    if (isAnthropic) {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'claude-haiku-4-5',
-          max_tokens: 500,
-          messages: [{
-            role: 'user',
-            content: [
-              {
-                type: 'image',
-                source: { type: 'base64', media_type: uploadedFile.type, data: base64 },
-              },
-              {
-                type: 'text',
-                text: `Extract Facebook/Instagram post data from this screenshot. Return ONLY valid JSON, no other text:
-{"pageName":"exact page name shown","caption":"post caption text (first 200 chars)","likes":0,"comments":0,"shares":0,"postType":"photo|video|reel|text|link","postedAgo":"e.g. 3d, 1d, 5h"}
-For engagement numbers: convert K to thousands (5.2K=5200), M to millions. If a field is not visible, use 0 or empty string.`,
-              },
-            ],
-          }],
-        }),
-      });
+    // Try Anthropic first (more reliable for vision), fall back to OpenAI
+    let visionText: string | null = null;
+    let visionError: string | null = null;
 
-      const result = await response.json() as { content?: Array<{ text?: string }> };
-      const text = result.content?.[0]?.text ?? '{}';
-      extractedData = JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
-    } else {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          max_tokens: 500,
-          messages: [{
-            role: 'user',
-            content: [
-              {
-                type: 'image_url',
-                image_url: { url: dataUrl, detail: 'low' },
-              },
-              {
-                type: 'text',
-                text: `Extract Facebook/Instagram post data from this screenshot. Return ONLY valid JSON, no other text:
-{"pageName":"exact page name shown","caption":"post caption text (first 200 chars)","likes":0,"comments":0,"shares":0,"postType":"photo|video|reel|text|link","postedAgo":"e.g. 3d, 1d, 5h"}
-For engagement numbers: convert K to thousands (5.2K=5200), M to millions. If a field is not visible, use 0 or empty string.`,
-              },
-            ],
-          }],
-        }),
-      });
+    if (c.env.ANTHROPIC_API_KEY) {
+      try {
+        const response = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'x-api-key': c.env.ANTHROPIC_API_KEY,
+            'anthropic-version': '2023-06-01',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'claude-haiku-4-5',
+            max_tokens: 500,
+            messages: [{
+              role: 'user',
+              content: [
+                {
+                  type: 'image',
+                  source: { type: 'base64', media_type: uploadedFile.type, data: base64 },
+                },
+                { type: 'text', text: visionPrompt },
+              ],
+            }],
+          }),
+        });
 
-      const result = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
-      const text = result.choices?.[0]?.message?.content ?? '{}';
-      extractedData = JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
+        if (!response.ok) {
+          const errBody = await response.text();
+          console.error('[screenshot] Anthropic API error:', response.status, errBody);
+          visionError = `Anthropic ${response.status}: ${errBody.substring(0, 200)}`;
+        } else {
+          const result = await response.json() as { content?: Array<{ text?: string }>; error?: { message?: string } };
+          if (result.error?.message) {
+            console.error('[screenshot] Anthropic returned error:', result.error.message);
+            visionError = result.error.message;
+          } else {
+            visionText = result.content?.[0]?.text ?? null;
+          }
+        }
+      } catch (err) {
+        console.error('[screenshot] Anthropic call threw:', err);
+        visionError = String(err);
+      }
+    }
+
+    // Fallback to OpenAI if Anthropic failed or unavailable
+    if (!visionText && c.env.OPENAI_API_KEY) {
+      try {
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${c.env.OPENAI_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            max_tokens: 500,
+            messages: [{
+              role: 'user',
+              content: [
+                { type: 'image_url', image_url: { url: dataUrl, detail: 'low' } },
+                { type: 'text', text: visionPrompt },
+              ],
+            }],
+          }),
+        });
+
+        if (!response.ok) {
+          const errBody = await response.text();
+          console.error('[screenshot] OpenAI API error:', response.status, errBody);
+          visionError = `OpenAI ${response.status}: ${errBody.substring(0, 200)}`;
+        } else {
+          const result = await response.json() as { choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
+          if (result.error?.message) {
+            console.error('[screenshot] OpenAI returned error:', result.error.message);
+            visionError = result.error.message;
+          } else {
+            visionText = result.choices?.[0]?.message?.content ?? null;
+          }
+        }
+      } catch (err) {
+        console.error('[screenshot] OpenAI call threw:', err);
+        visionError = String(err);
+      }
+    }
+
+    if (!visionText) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: `AI vision failed: ${visionError || 'No AI API key configured'}`,
+      }, 422);
+    }
+
+    try {
+      extractedData = JSON.parse(visionText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
+    } catch (parseErr) {
+      console.error('[screenshot] Failed to parse AI response:', visionText);
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: `AI returned unparseable response: ${visionText.substring(0, 200)}`,
+      }, 422);
     }
 
     if (!extractedData.pageName) {
       return c.json<ApiResponse<never>>({
         success: false,
-        error: 'Could not extract page name from screenshot',
+        error: `Could not extract page name. AI response: ${JSON.stringify(extractedData)}`,
       }, 422);
     }
 
