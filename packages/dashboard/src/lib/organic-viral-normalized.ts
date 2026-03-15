@@ -593,16 +593,16 @@ export function normalizeOrganicViralPost(payload: unknown): NormalizedPost {
   const caption = readString(record, ['caption', 'content', 'description', 'message', 'title']);
   const videoUrl =
     readString(record, [
+      'r2VideoUrl',
+      'r2_video_url',
       'videoUrl',
       'video_url',
       'streamUrl',
       'stream_url',
-      'mediaUrl',
-      'media_url',
       'sourceUrl',
       'source_url',
-      'r2VideoUrl',
-      'r2_video_url',
+      'mediaUrl',
+      'media_url',
     ]) ?? null;
   const downloadUrl =
     readString(record, ['r2VideoUrl', 'r2_video_url', 'downloadUrl', 'download_url']) ?? null;
