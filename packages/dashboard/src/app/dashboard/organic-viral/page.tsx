@@ -541,6 +541,16 @@ export default function OrganicViralPage() {
     window.location.href = `/dashboard/organic-viral/page-detail?id=${encodeURIComponent(pageId)}`;
   }, []);
 
+  const navigateToPost = useCallback((pageId: string, postId?: string | null) => {
+    const params = new URLSearchParams({ id: pageId });
+
+    if (postId) {
+      params.set('postId', postId);
+    }
+
+    window.location.href = `/dashboard/organic-viral/page-detail?${params.toString()}`;
+  }, []);
+
   const loadPagePostCounts = useCallback(async (pagesToLoad: NormalizedPage[]) => {
     const requestId = pagePostCountsRequestId.current + 1;
     pagePostCountsRequestId.current = requestId;
@@ -1141,7 +1151,14 @@ export default function OrganicViralPage() {
                     {posts.map((post) => (
                       <tr
                         key={post.id || `${post.pageId}-${post.postUrl}`}
-                        className="border-b border-[var(--color-border-subtle)] last:border-b-0"
+                        onClick={() => {
+                          if (!post.pageId) {
+                            return;
+                          }
+
+                          navigateToPost(post.pageId, post.id);
+                        }}
+                        className="cursor-pointer border-b border-[var(--color-border-subtle)] transition-colors hover:bg-[var(--color-surface-hover)] last:border-b-0"
                       >
                         <td className="px-6 py-4 align-top">
                           <div className="flex items-start gap-4">
@@ -1156,13 +1173,29 @@ export default function OrganicViralPage() {
                                 {truncate(post.caption, 120)}
                               </p>
                               <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                                {post.pageId ? pageNameById.get(post.pageId) || post.pageId : 'Unknown page'}
+                                {post.pageId ? (
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      navigateToPage(post.pageId!);
+                                    }}
+                                    className="text-[var(--color-primary)] hover:underline"
+                                  >
+                                    {pageNameById.get(post.pageId) || post.pageId}
+                                  </button>
+                                ) : (
+                                  'Unknown page'
+                                )}
                               </p>
                               {post.postUrl ? (
                                 <a
                                   href={post.postUrl}
                                   target="_blank"
                                   rel="noreferrer"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                  }}
                                   className="mt-2 inline-flex text-xs font-medium text-[var(--color-primary)] hover:underline"
                                 >
                                   Open post
@@ -1244,7 +1277,17 @@ export default function OrganicViralPage() {
                   </div>
 
                   <p className="text-sm text-[var(--color-text-muted)]">
-                    {highlight.pageId ? pageNameById.get(highlight.pageId) || highlight.pageId : 'Unknown page'}
+                    {highlight.pageId ? (
+                      <button
+                        type="button"
+                        onClick={() => navigateToPage(highlight.pageId!)}
+                        className="text-[var(--color-primary)] hover:underline"
+                      >
+                        {pageNameById.get(highlight.pageId) || highlight.pageId}
+                      </button>
+                    ) : (
+                      'Unknown page'
+                    )}
                   </p>
                   <h2 className="mt-2 font-display text-lg font-medium text-[var(--color-text-primary)]">
                     {truncate(highlight.caption, 90)}

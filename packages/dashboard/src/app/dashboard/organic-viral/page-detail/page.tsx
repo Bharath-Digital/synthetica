@@ -995,6 +995,7 @@ function PostModal({
 function OrganicViralPageDetailInner() {
   const searchParams = useSearchParams();
   const pageId = searchParams.get('id') || '';
+  const postId = searchParams.get('postId') || '';
   const [pageDetail, setPageDetail] = useState<NormalizedPageDetail | null>(null);
   const [posts, setPosts] = useState<NormalizedPost[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -1081,6 +1082,18 @@ function OrganicViralPageDetailInner() {
   useEffect(() => {
     void loadPageData();
   }, [loadPageData]);
+
+  useEffect(() => {
+    if (!postId || posts.length === 0) {
+      return;
+    }
+
+    const matchingPost = posts.find((post) => post.id === postId);
+
+    if (matchingPost) {
+      setSelectedPost(matchingPost);
+    }
+  }, [postId, posts]);
 
   useEffect(() => {
     if (!selectedPost) {
