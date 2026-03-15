@@ -3106,14 +3106,12 @@ app.post('/posts/ingest-screenshot', async (c) => {
       }, 400);
     }
 
-    // Convert to base64
+    // Convert to base64 — no spread operator (CF Workers have small stacks)
     const arrayBuffer = await uploadedFile.arrayBuffer();
-    // Chunk-based base64 encoding to avoid stack overflow on large images
     const bytes = new Uint8Array(arrayBuffer);
     let binary = '';
-    const chunkSize = 8192;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode(...bytes.slice(i, i + chunkSize));
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]!);
     }
     const base64 = btoa(binary);
     const dataUrl = `data:${uploadedFile.type};base64,${base64}`;
