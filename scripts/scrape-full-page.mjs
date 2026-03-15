@@ -36,6 +36,7 @@ const pageId = getArg('--page-id') || '';
 const maxPosts = Math.max(1, parseInt(getArg('--max-posts') || '200') || 200);
 const postsPerInstance = Math.max(1, parseInt(getArg('--posts-per-instance') || '6') || 6);
 const outputFile = getArg('--output') || `/tmp/synth-scrape-${Date.now()}.json`;
+const filterMode = process.env.VIRAL_FILTER_MODE || 'shadow';
 
 const maxInstances = Math.min(200, Math.ceil(maxPosts / postsPerInstance) + 2); // capped at 200
 
@@ -158,6 +159,8 @@ if (relatedPages.length > 0) {
 10. **Wait 5 seconds** between instances (rate limiting)
 11. If 0 new posts found, increment consecutiveEmptyBatches
 12. If consecutiveEmptyBatches >= 2, STOP — we've hit the end
+13. Track consecutive skips. If a post passes the filter, reset counter. If skipped, increment.
+14. If 100 consecutive posts are skipped (all below viral threshold), STOP — this page has no more viral content worth scrolling for.
 
 ### Post Data Format
 For each post, extract:
@@ -171,6 +174,90 @@ For each post, extract:
   "caption": "Post text preview...",
   "rawEngagement": likes + shares*3 + comments*2
 }
+\`\`\`
+
+## Viral Filter (v2)
+Before adding a post to allPosts, check if it meets viral thresholds:
+
+\`\`\`javascript
+// --- VIRAL FILTER ---
+const FILTER_MODE = '${filterMode}';
+
+function parseEng(text) {
+  if (!text && text !== 0) return null;
+  const s = String(text).trim().replace(/,/g, '');
+  const m = s.match(/^([\\d.]+)\\s*([KkMmBb])?/);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  if (isNaN(n)) return null;
+  return Math.round(n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2]||'').toUpperCase()] || 1));
+}
+
+function filterPost(post) {
+  const l = parseEng(post.likes) ?? 0;
+  const s = parseEng(post.shares) ?? 0;
+  const c = parseEng(post.comments) ?? 0;
+  const v = parseEng(post.views) ?? 0;
+  
+  // All unparseable → quarantine
+  if (parseEng(post.likes) === null && parseEng(post.shares) === null && 
+      parseEng(post.comments) === null && parseEng(post.views) === null) {
+    return { outcome: 'quarantine', reason: 'all engagement unparseable' };
+  }
+  // All zero → quarantine (likely parse failure)
+  if (l === 0 && s === 0 && c === 0 && v === 0) {
+    return { outcome: 'quarantine', reason: 'all engagement zero' };
+  }
+  
+  const rawEng = s * 5 + c * 2 + l;
+  
+  // Overrides (any one = auto-pass)
+  if (s >= 500) return { outcome: 'override', reason: 'shares >= 500' };
+  if (v >= 100000) return { outcome: 'override', reason: 'views >= 100K' };
+  
+  // Skip floor
+  if (rawEng < 100) return { outcome: 'skip', reason: 'rawEng < 100' };
+  
+  // Type-specific
+  const isVideo = ['reel', 'video'].includes(post.type);
+  if (isVideo) {
+    if ((v >= 10000 || l >= 100) && rawEng >= 300)
+      return { outcome: 'pass', reason: 'video viral' };
+  } else {
+    if ((l >= 200 || c >= 100) && (s >= 30 || c >= 50) && rawEng >= 400)
+      return { outcome: 'pass', reason: 'post viral' };
+  }
+  
+  return { outcome: 'skip', reason: \`below threshold (likes=\${l},shares=\${s},eng=\${rawEng})\` };
+}
+
+let passedCount = 0, skippedCount = 0, quarantinedCount = 0;
+\`\`\`
+
+Then for each extracted post, BEFORE adding to allPosts:
+\`\`\`javascript
+const filterResult = filterPost(post);
+post._filterOutcome = filterResult.outcome;
+post._filterReason = filterResult.reason;
+
+if (FILTER_MODE === 'enforce') {
+  if (filterResult.outcome === 'skip') {
+    skippedCount++;
+    console.log(\`[viral-filter] SKIP: \${post.url} — \${filterResult.reason}\`);
+    // Do NOT add to allPosts
+    continue;
+  }
+}
+// Shadow mode: always add (with filter metadata)
+if (filterResult.outcome === 'pass' || filterResult.outcome === 'override') passedCount++;
+else if (filterResult.outcome === 'quarantine') quarantinedCount++;
+else skippedCount++;
+allPosts.push(post);
+\`\`\`
+
+At the end, add:
+\`\`\`javascript
+console.log(\`[scrape-summary] Posts found: \${allPosts.length + skippedCount} | Passed: \${passedCount} | Skipped: \${skippedCount} | Quarantined: \${quarantinedCount} | Mode: \${FILTER_MODE}\`);
 \`\`\`
 
 ### When Done

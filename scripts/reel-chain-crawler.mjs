@@ -35,6 +35,7 @@ const maxReels = parseInt(getArg('--max-reels') || '200');
 const reelsPerInstance = parseInt(getArg('--reels-per-instance') || '3');
 const proxyEndpoint = getArg('--proxy') || '';
 const action = getArg('--action') || 'generate-task';
+const filterMode = process.env.VIRAL_FILTER_MODE || 'shadow';
 
 const stateFile = `/tmp/synth-crawl-state-${pageId || 'default'}.json`;
 const resultsFile = `/tmp/synth-crawl-${pageId || 'default'}-results.json`;
@@ -145,7 +146,7 @@ Repeat up to ${maxInstances} times:
 
 1. **Create fresh tab**: \`camofox_create_tab(url="${startUrl}")\`
 2. **Close login dialog** if it appears (click "Close" button ref)
-3. **Snapshot** → extract: URL, likes count, comments count, shares count, caption text
+3. **Snapshot** → extract: URL, likes count, comments count, shares count, views count (if visible), caption text
 4. **Click "Next card"** button → snapshot again → extract data
 5. **Keep clicking Next** until login wall dialog appears (usually 2-3 clicks)
 6. **Close tab**: \`camofox_close_tab(tabId)\` — MANDATORY
@@ -161,6 +162,7 @@ Repeat up to ${maxInstances} times:
   "likes": NUMBER (from text near React button),
   "comments": NUMBER (from text near Comment button),
   "shares": NUMBER (from text near Share button),
+  "views": NUMBER (if visible on the reel),
   "caption": "TEXT from the reel description"
 }
 \`\`\`
@@ -168,7 +170,98 @@ Repeat up to ${maxInstances} times:
 **Stop when:**
 - ${remaining} new reels collected, OR
 - 3 consecutive instances with 0 new reels, OR
+- 50 consecutive reels are skipped by the viral filter, OR
 - ${maxInstances} instances used
+
+## Viral Filter
+Before storing each reel, check viral thresholds:
+
+\`\`\`javascript
+const FILTER_MODE = '${filterMode}';
+
+function parseEng(text) {
+  if (!text && text !== 0) return null;
+  const s = String(text).trim().replace(/,/g, '');
+  const m = s.match(/^([\\d.]+)\\s*([KkMmBb])?/);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  if (isNaN(n)) return null;
+  return Math.round(n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2]||'').toUpperCase()] || 1));
+}
+
+function filterReel(reel) {
+  const l = parseEng(reel.likes) ?? 0;
+  const s = parseEng(reel.shares) ?? 0;
+  const c = parseEng(reel.comments) ?? 0;
+  const v = parseEng(reel.views) ?? 0;
+  
+  if (parseEng(reel.likes) === null && parseEng(reel.shares) === null && 
+      parseEng(reel.comments) === null && parseEng(reel.views) === null) {
+    return { outcome: 'quarantine', reason: 'all engagement unparseable' };
+  }
+  if (l === 0 && s === 0 && c === 0 && v === 0) {
+    return { outcome: 'quarantine', reason: 'all engagement zero' };
+  }
+  
+  const rawEng = s * 5 + c * 2 + l;
+  
+  if (s >= 500) return { outcome: 'override', reason: 'shares >= 500' };
+  if (v >= 100000) return { outcome: 'override', reason: 'views >= 100K' };
+  if (rawEng < 100) return { outcome: 'skip', reason: 'rawEng < 100' };
+  
+  // Reel thresholds (views-focused)
+  if ((v >= 10000 || l >= 100) && rawEng >= 300)
+    return { outcome: 'pass', reason: 'reel viral' };
+  
+  return { outcome: 'skip', reason: \`below reel threshold (views=\${v},likes=\${l},eng=\${rawEng})\` };
+}
+
+let allReels = [];
+let passedCount = 0, skippedCount = 0, quarantinedCount = 0, consecutiveFilterSkips = 0;
+\`\`\`
+
+For each reel extracted:
+\`\`\`javascript
+const filterResult = filterReel(reel);
+reel._filterOutcome = filterResult.outcome;
+reel._filterReason = filterResult.reason;
+
+if (FILTER_MODE === 'enforce' && filterResult.outcome === 'skip') {
+  skippedCount++;
+  consecutiveFilterSkips++;
+  console.log(\`[viral-filter] SKIP: \${reel.url} — \${filterResult.reason}\`);
+  if (consecutiveFilterSkips >= 50) {
+    console.log('[viral-filter] STOP: 50 consecutive reels skipped — no more viral reels.');
+    break;
+  }
+  continue;
+}
+
+if (filterResult.outcome === 'pass' || filterResult.outcome === 'override') {
+  passedCount++;
+  consecutiveFilterSkips = 0;
+} else if (filterResult.outcome === 'quarantine') {
+  quarantinedCount++;
+  consecutiveFilterSkips = 0;
+} else {
+  skippedCount++;
+  consecutiveFilterSkips++;
+  if (consecutiveFilterSkips >= 50) {
+    console.log('[viral-filter] STOP: 50 consecutive reels skipped — no more viral reels.');
+    break;
+  }
+}
+
+// Shadow mode stores all reels; enforce mode stores only non-skipped reels.
+allReels.push(reel);
+\`\`\`
+
+At the end, log:
+\`\`\`javascript
+console.log(\`[reel-summary] Reels found: \${allReels.length + (FILTER_MODE === 'enforce' ? skippedCount : 0)} | Passed: \${passedCount} | Skipped: \${skippedCount} | Quarantined: \${quarantinedCount} | Mode: \${FILTER_MODE}\`);
+\`\`\`
+
+Track consecutive filter skips. If 50 consecutive reels are skipped, stop — no more viral reels.
 
 ### Phase 3: Posts Tab — Regular Posts, Photos, Links (2-3 instances)
 **IMPORTANT: Many pages have mostly photo/text posts, not reels. This phase catches ALL non-reel content.**

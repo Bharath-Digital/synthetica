@@ -650,7 +650,11 @@ export interface UpdateMonitoredFBPageInput {
   lastScanPostCount?: number;
 }
 
-export type FBOrganicPost = SharedFBOrganicPost;
+export type FBOrganicPost = SharedFBOrganicPost & {
+  filterOutcome: string | null;
+  filterReason: string | null;
+  needsReview: boolean;
+};
 
 export interface CreateFBOrganicPostInput {
   orgId: string;
@@ -669,6 +673,9 @@ export interface CreateFBOrganicPostInput {
   thumbnailUrl?: string | null;
   r2ThumbnailKey?: string | null;
   perceptualHash?: string | null;
+  filterOutcome?: string | null;
+  filterReason?: string | null;
+  needsReview?: boolean;
   postedAt?: string | null;
   scrapedAt?: string;
   scanId?: string | null;
@@ -920,6 +927,9 @@ export function mapFBOrganicPost(row: Record<string, unknown>): FBOrganicPost & 
     thumbnailUrl: toAbsoluteApiUrl(toNullableString(row['thumbnail_url'])),
     r2ThumbnailKey: toNullableString(row['r2_thumbnail_key']),
     perceptualHash: toNullableString(row['perceptual_hash']),
+    filterOutcome: row['filter_outcome'] as string | null,
+    filterReason: row['filter_reason'] as string | null,
+    needsReview: row['needs_review'] as boolean,
     mediaType: (row['media_type'] as FBOrganicPost['mediaType']) ?? null,
     mediaUrl: toNullableString(row['media_url']),
     r2VideoKey,
@@ -1164,13 +1174,14 @@ export async function upsertFBPost(
     INSERT INTO fb_organic_posts (
       org_id, page_id, fb_post_id, post_url, post_type, caption,
       likes_count, views_count, comments_count, shares_count, viral_score, raw_engagement,
-      video_duration_sec, thumbnail_url, r2_thumbnail_key, perceptual_hash, posted_at, scraped_at, scan_id
+      video_duration_sec, thumbnail_url, r2_thumbnail_key, perceptual_hash, filter_outcome, filter_reason, needs_review, posted_at, scraped_at, scan_id
     )
     VALUES (
       ${post.orgId}, ${post.pageId}, ${post.fbPostId ?? null}, ${post.postUrl}, ${post.postType},
       ${post.caption ?? null}, ${post.likesCount ?? 0}, ${post.viewsCount ?? 0}, ${post.commentsCount ?? 0},
       ${post.sharesCount ?? 0}, ${post.viralScore ?? 0}, ${post.rawEngagement ?? 0},
       ${post.videoDurationSec ?? null}, ${post.thumbnailUrl ?? null}, ${post.r2ThumbnailKey ?? null}, ${post.perceptualHash ?? null},
+      ${post.filterOutcome ?? null}, ${post.filterReason ?? null}, ${post.needsReview ?? false},
       ${post.postedAt ?? null}, ${post.scrapedAt ?? new Date().toISOString()}, ${post.scanId ?? null}
     )
     ON CONFLICT (org_id, post_url) DO UPDATE SET
@@ -1181,6 +1192,9 @@ export async function upsertFBPost(
       viral_score = EXCLUDED.viral_score,
       raw_engagement = EXCLUDED.raw_engagement,
       perceptual_hash = COALESCE(EXCLUDED.perceptual_hash, fb_organic_posts.perceptual_hash),
+      filter_outcome = COALESCE(EXCLUDED.filter_outcome, fb_organic_posts.filter_outcome),
+      filter_reason = COALESCE(EXCLUDED.filter_reason, fb_organic_posts.filter_reason),
+      needs_review = EXCLUDED.needs_review,
       scraped_at = EXCLUDED.scraped_at,
       updated_at = NOW()
     RETURNING *

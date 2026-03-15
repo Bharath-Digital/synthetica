@@ -1332,7 +1332,7 @@ function toAbsoluteApiUrl(relativeUrl: string | null): string | null {
   return relativeUrl;
 }
 
-export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { r2VideoUrl?: string | null } {
+export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost & { filterOutcome: string | null; filterReason: string | null; needsReview: boolean } & { r2VideoUrl?: string | null } {
   const r2VideoKey = toNullableString(row['r2_video_key']);
   return {
     id: toNumber(row['id']),
@@ -1366,6 +1366,9 @@ export function mapFBOrganicPostRow(row: Record<string, unknown>): FBOrganicPost
     scanId: toNullableString(row['scan_id']),
     createdAt: String(row['created_at']),
     updatedAt: String(row['updated_at']),
+    filterOutcome: toNullableString(row['filter_outcome']),
+    filterReason: toNullableString(row['filter_reason']),
+    needsReview: Boolean(row['needs_review'] ?? false),
   };
 }
 
