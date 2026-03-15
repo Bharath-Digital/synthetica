@@ -1889,6 +1889,125 @@ interface PagePathParams {
 ApiResponse<PageStatusUpdate>
 ```
 
+### GET /api/organic-viral/pages/:id/stats
+
+Returns aggregated statistics for a monitored page's posts.
+
+**Path Params:** `id` — Monitored page ID
+
+**Response:**
+```json
+{
+  "totalPosts": 150,
+  "viralPosts": 42,
+  "avgEngagement": 0.032,
+  "topContentType": "reel",
+  "lastScanAt": "2026-03-14T12:00:00Z",
+  "activeScanJob": false
+}
+```
+
+**Notes:**
+- `avgEngagement` = (likes + comments + shares) / follower_count
+- `topContentType` uses SQL `mode()` — returns most common post type
+- `activeScanJob` checks for queued/running scan jobs for the org
+
+---
+
+## Page Discovery API (v2)
+
+Manages auto-discovered Facebook pages from scraper sidebar extraction and manual search.
+
+**Base path:** `/api/organic-viral/discovery`
+
+### GET /api/organic-viral/discovery
+
+List discovered pages with optional status filter.
+
+**Query Params:**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `status` | string | (all) | Filter: `suggested`, `approved`, `rejected`, `monitoring` |
+| `limit` | number | 50 | Max results (1-100) |
+| `offset` | number | 0 | Pagination offset |
+
+**Response:**
+```json
+{
+  "pages": [
+    {
+      "id": "abc123",
+      "orgId": "org-1",
+      "pageUrl": "https://www.facebook.com/FitnessIndia",
+      "pageName": "Fitness India",
+      "pageCategory": "Health & Fitness",
+      "followerCount": 125000,
+      "source": "sidebar:https://www.facebook.com/SeedPage",
+      "status": "suggested",
+      "samplePosts": [{"caption": "...", "likes": 500, "shares": 120, "type": "reel"}],
+      "relevanceScore": 0.85,
+      "rejectedReason": null,
+      "createdAt": "2026-03-14T12:00:00Z"
+    }
+  ],
+  "total": 47
+}
+```
+
+### POST /api/organic-viral/discovery
+
+Create a discovered page. Deduplicates by (org_id, page_url).
+
+**Body:**
+```json
+{
+  "pageUrl": "https://www.facebook.com/FitnessIndia",
+  "pageName": "Fitness India",
+  "pageCategory": "Health & Fitness",
+  "followerCount": 125000,
+  "source": "sidebar:https://www.facebook.com/SeedPage",
+  "samplePosts": [{"caption": "...", "likes": 500}]
+}
+```
+
+**Rate limit:** Max 50 creates/hour/org. Returns `429` when exceeded.
+
+**URL normalization:** Trailing slashes stripped, `m.facebook.com` → `www.facebook.com`.
+
+### POST /api/organic-viral/discovery/:id/status
+
+Update discovery status (approve, reject, or promote to monitoring).
+
+**Body:**
+```json
+{
+  "status": "approved",
+  "reason": "optional rejection reason"
+}
+```
+
+**Status values:** `approved`, `rejected`, `monitoring`
+
+**Side effects:**
+- `monitoring` → auto-creates entry in `monitored_fb_pages`
+- `rejected` → saves reason in `rejected_reason` column
+
+### GET /api/organic-viral/discovery/stats
+
+Discovery statistics by status.
+
+**Response:**
+```json
+{
+  "total": 47,
+  "suggested": 30,
+  "approved": 8,
+  "rejected": 4,
+  "monitoring": 5
+}
+```
+
 ---
 
 ## Error Codes

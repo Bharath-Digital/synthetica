@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v2.1.0] - 2026-03-14
+
+### Added — Organic Viral v2: UI Upgrade + Page Discovery
+
+#### Visual Post Cards
+- New `PostCard` component with lazy-loaded R2 thumbnails, engagement badges, viral score color coding
+- `PostGrid` with `react-virtuoso` virtual scrolling for 500+ posts
+- `PostCardSkeleton` pulse-animated loading state
+- Table/Cards view toggle on page detail view
+- Responsive grid: 3-col -> 2-col -> 1-col
+
+#### Page Analytics Header
+- New `PageAnalyticsHeader` component on page detail view
+- 4 stat cards: Total Posts, Viral Posts (with %), Avg Engagement, Top Content Type
+- Scan Now button with loading state
+- `GET /api/organic-viral/pages/:id/stats` aggregation endpoint
+
+#### Filter Bar
+- New `FilterBar` component with date range, content type pills, sort dropdown
+- Date ranges: All Time, 7d, 30d, 90d
+- Content type pills: Reels, Photos, Videos, Text, Links
+- Sort by: Viral Score, Likes, Comments, Shares, Date
+- URL-persisted filters
+
+#### Page Discovery Engine
+- 🔍 Discover tab (5th tab) on Organic Viral dashboard
+- `DiscoveryPanel` component with suggestion cards, bulk actions, approve/reject/monitor workflow
+- `discovered_fb_pages` table (migration `0008_page_discovery.sql`)
+- Discovery API: 4 endpoints (list, create with dedup, status transition, stats)
+- Rate limit: 50 discoveries/hour/org, URL normalization, dedup on (org_id, page_url)
+- Scraper sidebar extraction: best-effort "Related Pages" with 5s time budget
+- FB Search discovery script: `scripts/discover-pages-from-fb.mjs`
+
+#### Proxy Configuration
+- Thordata residential proxy module (`proxy-config.ts`)
+- Session-based IP rotation for Camoufox
+- Env-var config with fallback to direct mode
+
+#### API Client Libraries
+- `discovery-api.ts` — frontend client for discovery endpoints
+- `page-stats-api.ts` — frontend client for page stats
+
+### Technical
+- Added `react-virtuoso` dependency for virtual scrolling
+- Barrel exports updated in `components/organic-viral/index.ts`
+- Discovery route mounted at `/api/organic-viral/discovery`
+- tsc clean across dashboard + API packages
+- Built by 19 parallel Codex agents in ~25 min wall clock
+
+---
+
 ## [0.4.0] - 2026-03-14
 
 ### Video Pipeline (Early Morning)

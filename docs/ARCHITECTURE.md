@@ -71,6 +71,30 @@ Important route groups:
 - `/api/v1/strategy`
 - `/api/v1/predictions`
 
+### Page Discovery System
+
+**Database:** `discovered_fb_pages` table (Neon Postgres)
+- Stores auto-discovered Facebook pages from scraper sidebar extraction
+- Status workflow: `suggested` -> `approved` / `rejected` -> `monitoring`
+- JSONB `sample_posts` column stores 2-3 preview posts per discovery
+- Current implementation rate limits to 50 discoveries per hour per org
+- Deduplication via UNIQUE(org_id, page_url) constraint
+
+**API Route:** `packages/api/src/routes/page-discovery.ts`
+- Mounted at `/api/organic-viral/discovery`
+- 4 endpoints: list, create (with dedup), status transition, stats
+- Status transition to `monitoring` auto-creates `monitored_fb_pages` entry
+
+**Scraper Integration:** `scripts/scrape-full-page.mjs`
+- Best-effort sidebar extraction with 5-second time budget
+- Fails silently; discovery is additive and never blocks core scraping
+- Manual FB Search via `scripts/discover-pages-from-fb.mjs`
+
+**Proxy Configuration:** `packages/scraper/src/proxy-config.ts`
+- Thordata residential proxy with session-based IP rotation
+- Env vars: `THORDATA_HOST`, `THORDATA_PORT`, `THORDATA_USER`, `THORDATA_PASS`
+- Fallback: direct mode when env vars not set
+
 ### `packages/dashboard`
 
 The dashboard is a Next.js 15 app deployed to Cloudflare Pages. It talks to the Worker API, uses Supabase auth tokens client-side, and renders the organic viral views from:
@@ -78,6 +102,23 @@ The dashboard is a Next.js 15 app deployed to Cloudflare Pages. It talks to the 
 - `src/app/dashboard/organic-viral/page.tsx`
 - `src/app/dashboard/organic-viral/page-detail/page.tsx`
 - `src/lib/organic-viral-api.ts`
+
+### Organic Viral v2 Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `PostCard` | `PostCard.tsx` | Visual card for Facebook posts with lazy thumbnails, engagement badges, viral score |
+| `PostGrid` | `PostGrid.tsx` | Virtualized responsive grid using `react-virtuoso` for 500+ post rendering |
+| `PostCardSkeleton` | `PostCardSkeleton.tsx` | Pulse-animated loading placeholder card |
+| `PageAnalyticsHeader` | `PageAnalyticsHeader.tsx` | Page-level stats (total posts, viral %, engagement, top type) + scan button |
+| `FilterBar` | `FilterBar.tsx` | Date range dropdown, content type pills, sort dropdown with order toggle |
+| `DiscoveryPanel` | `DiscoveryPanel.tsx` | Page discovery tab: suggestion cards, approve/reject/monitor, bulk actions |
+
+All components are in `packages/dashboard/src/components/organic-viral/` and exported via barrel `index.ts`.
+
+Dashboard-specific dependency:
+
+- `react-virtuoso` - Virtual scrolling for large post grids (500+ items)
 
 ### `packages/scraper`
 

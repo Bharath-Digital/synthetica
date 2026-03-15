@@ -887,6 +887,120 @@ This is the most obviously visual feature in the dashboard: a heatmap calendar p
 
 ---
 
+## Visual Post Cards (v2)
+
+The v2 dashboard replaces the dense table view with visual post cards for faster content scanning.
+
+### Card Layout
+Each `PostCard` displays:
+
+- **Thumbnail**: Lazy-loaded from R2 storage, `loading="lazy"`, gray placeholder on error.
+- **Content type overlay**: `🎬 Reel`, `📸 Photo`, `🎥 Video`, `📝 Text`, or `🔗 Link`.
+- **Play button**: Overlay for video and reel content.
+- **Caption**: 2-line clamp with `line-clamp-2`, plus a `"No caption"` fallback.
+- **Engagement**: `❤️ Likes`, `💬 Comments`, `🔄 Shares` in compact `1.2K` format.
+- **Viral Score badge**: color-coded pill.
+  `🟢 Hot` for score `>= 80`, `🟡 Warm` for score `>= 40`, `🔴 Cool` for score `< 40`.
+- **Actions**: Open on Facebook and Copy URL.
+
+### Performance
+
+- `react-virtuoso` `VirtuosoGrid` renders only visible cards.
+- The grid uses static thumbnails rather than video elements until the user opens a detail view.
+- Responsive layout scales from 3 columns on desktop to 2 on tablet to 1 on mobile.
+- The view is designed to handle 500+ posts without browser performance issues.
+
+### Filtering
+The `FilterBar` provides:
+
+- **Date range**: All Time, 7d, 30d, 90d.
+- **Content type**: pill toggle for each type.
+- **Sort**: Viral Score, Likes, Comments, Shares, or Date, with an order toggle.
+- Filter state persists in URL params.
+
+---
+
+## Page Discovery Engine (v2)
+
+The v2 scraping flow can automatically discover similar Facebook pages while crawling known seed pages, creating a snowball effect that expands monitored coverage over time.
+
+### Discovery Sources
+1. **Sidebar Extraction**: During regular page scraping, the scraper attempts to extract "Related Pages" from the Facebook sidebar.
+   - Uses a 5-second time budget and remains best-effort only.
+   - Fails silently and never blocks the core scrape path.
+   - Extracts page URL, page name, and source page.
+2. **Manual FB Search**: `scripts/discover-pages-from-fb.mjs` generates Camoufox tasks for keyword-based Facebook search.
+   - CLI: `node scripts/discover-pages-from-fb.mjs --keywords "fitness india,home workout" --org-id <id>`
+   - Waits 30 seconds between keywords to reduce rate-limit risk.
+
+### Discovery Pipeline
+```text
+Scraper discovers page -> POST /api/organic-viral/discovery (dedup + rate limit)
+                                    |
+                          Status: "suggested"
+                                    |
+                    Admin reviews in Discover tab
+                           |              |
+                    Approve           Reject (with reason)
+                           |
+                    Start Monitoring
+                           |
+              Auto-creates monitored_fb_pages entry
+                           |
+                  Appears in Monitored Pages tab
+```
+
+### Rate Limiting
+
+- Max 50 discoveries per hour per org to prevent scraper flooding.
+- URL normalization strips trailing slashes and rewrites `m.facebook.com` to `www.facebook.com`.
+- Deduplication is enforced by `UNIQUE(org_id, page_url)`, and existing rows are returned on conflict.
+
+### Database Schema
+Table: `discovered_fb_pages`
+
+| Column | Type | Description |
+|--------|------|-------------|
+| id | TEXT PK | Unique identifier |
+| org_id | TEXT | Organization scope |
+| page_url | TEXT | Normalized Facebook page URL |
+| page_name | TEXT | Discovered page name |
+| page_category | TEXT | Page category if available |
+| follower_count | INTEGER | Follower count at discovery time |
+| source | TEXT | How discovered (for example `sidebar:https://fb.com/SeedPage`) |
+| status | TEXT | `suggested`, `approved`, `rejected`, or `monitoring` |
+| sample_posts | JSONB | 2-3 preview posts with caption, likes, shares, and type |
+| relevance_score | REAL | Computed relevance on a 0-1 scale |
+| rejected_reason | TEXT | Admin rejection reason |
+| created_at | TIMESTAMPTZ | Discovery timestamp |
+
+---
+
+## Proxy Configuration (v2)
+
+### Thordata Residential Proxy
+Module: `packages/scraper/src/proxy-config.ts`
+
+The scraper supports residential proxy rotation for higher-volume Facebook collection:
+
+- **Session rotation**: each Camoufox instance gets a fresh proxy session and therefore a new IP.
+- **Username format**: `{user}-session-{random_hex}` is appended to trigger IP rotation.
+- **Fallback**: the module returns `null` when the env vars are not set, so the scraper runs in direct mode.
+- **Health check**: `testProxy()` verifies connectivity via `httpbin.org`.
+
+### Environment Variables
+```bash
+THORDATA_HOST=bf3sreb8.pr.thordata.net
+THORDATA_PORT=9999
+THORDATA_USER=td-customer-<ID>
+THORDATA_PASS=<password>
+```
+
+Without proxy: roughly 16 posts per page, with the login wall often appearing after about 6 posts per instance.
+With proxy: the target is 200+ posts per page through IP rotation.
+
+---
+
 ## Dashboard Surface Summary
 The analytics routes are designed to enrich `FBOrganicPost` and related org-level dashboards with both summary and drill-down data.
 

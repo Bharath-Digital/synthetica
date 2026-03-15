@@ -531,15 +531,19 @@ Per-model cost breakdown (GPT-4, Claude, Gemini)
 
 **URL:** `/dashboard/organic-viral`
 **Files:** `packages/dashboard/src/app/dashboard/organic-viral/page.tsx`, `packages/dashboard/src/app/dashboard/organic-viral/page-detail/page.tsx`
+**New Components (v2):** `PostCard.tsx`, `PostGrid.tsx`, `PostCardSkeleton.tsx`, `PageAnalyticsHeader.tsx`, `FilterBar.tsx`, `DiscoveryPanel.tsx`
+**New API Routes:** `packages/api/src/routes/page-discovery.ts`
+**New Libs:** `discovery-api.ts`, `page-stats-api.ts`
 **Type:** Protected, Facebook organic monitoring and viral analysis
 
 ### Overview
-Organic Viral Intelligence monitors Facebook pages and reels, surfaces recent post performance, and opens page-level explorers for deeper analysis. The main route includes four top-level tabs:
+Organic Viral Intelligence monitors Facebook pages and reels, surfaces recent post performance, and opens page-level explorers for deeper analysis. The main route includes five top-level tabs:
 
 1. **Monitored Pages** - connected Facebook pages, scan status, and page-level entry points
 2. **All Posts** - latest scanned posts in a sortable table with toggleable analysis columns
 3. **This Week** - recent highlight cards ranked by viral score
 4. **Crawl Status** - crawler queue and refresh status
+5. **🔍 Discover** - auto-discovered Facebook pages from scraper sidebar extraction and manual FB search, with approve/reject/promote-to-monitoring workflow
 
 ### Header Actions
 - **Scan Now** - queues a fresh scan
@@ -575,6 +579,74 @@ Organic Viral Intelligence monitors Facebook pages and reels, surfaces recent po
 - Current post actions in the implemented UI: **Open on Facebook** and **Download**
 - Analysis area exposes **10 tabs / panels**: DNA, Velocity, Mirrors, Sound, t½, Sentiment, Hook, Geo, Hashtags, Timing
 - Page-level actions on this route: **Scan Now** and **Refresh**
+
+### Visual Post Cards (v2)
+**Component:** `PostCard.tsx`, `PostGrid.tsx`, `PostCardSkeleton.tsx`
+
+- **Card View** replaces the table for visual content scanning, toggled via Table/Cards switcher
+- Each card shows:
+  - Lazy-loaded R2 thumbnail with content type icon overlay (🎬 Reel, 📸 Photo, 🎥 Video, 📝 Text, 🔗 Link)
+  - Play button overlay for video content
+  - 2-line caption clamp with "No caption" fallback
+  - Engagement row: ❤️ Likes, 💬 Comments, 🔄 Shares (compact notation: 1.2K)
+  - Viral Score badge: 🟢 Hot (≥80), 🟡 Warm (≥40), 🔴 Cool (<40)
+  - "Open on FB" link + Copy URL button
+- **Virtual scrolling** via `react-virtuoso` handles 500+ posts without performance degradation
+- **Responsive grid**: 3 columns desktop → 2 tablet → 1 mobile
+- **Skeleton loading**: Pulse-animated placeholder cards during data fetch
+
+### Page Analytics Header (v2)
+**Component:** `PageAnalyticsHeader.tsx`
+**API:** `GET /api/organic-viral/pages/:id/stats`
+
+Renders above the post grid on page detail view:
+- **Page identity**: Page name (large text) + formatted follower count badge
+- **4 stat cards** (responsive 2x2 on mobile):
+  1. 📊 Total Posts — count
+  2. 🔥 Viral Posts — count + percentage
+  3. 📈 Avg Engagement — formatted percentage
+  4. 🏆 Top Content Type — icon + label
+- **Last Scanned**: Relative time display ("2h ago")
+- **Scan Now button**: Blue with refresh icon, disabled spinner when scan in progress
+- Loading state: Skeleton cards with animate-pulse
+
+### Filter Bar (v2)
+**Component:** `FilterBar.tsx`
+
+Horizontal filter bar above posts:
+- **Date Range**: Dropdown — All Time, Last 7 Days, Last 30 Days, Last 90 Days
+- **Content Type**: Pill buttons — All / 🎬 Reels / 📸 Photos / 🎥 Videos / 📝 Text / 🔗 Links
+  - Active pill: filled blue background
+  - Inactive pill: outline with hover
+- **Sort**: Dropdown — Viral Score, Likes, Comments, Shares, Date Posted
+- **Sort Order**: Toggle button (↑ ascending / ↓ descending)
+- Filters persist in URL params for shareability
+
+### Page Discovery (v2)
+**Route:** 🔍 Discover tab on `/dashboard/organic-viral`
+**Component:** `DiscoveryPanel.tsx`
+**API:** `GET/POST /api/organic-viral/discovery`
+
+Auto-discovers similar Facebook pages during scraping:
+
+#### Discovery Sources
+1. **Sidebar extraction** — scraper extracts "Related Pages" from FB page sidebar (best-effort, 5s time budget, fails silently)
+2. **FB Search** — manual keyword-based discovery via `scripts/discover-pages-from-fb.mjs`
+
+#### Discovery Workflow
+- **Status pipeline**: `suggested` → `approved` → `monitoring` (or `rejected`)
+- **Stats bar**: Total suggestions, approved count, monitoring count — colored badges
+- **Page cards**: Name + category tag + follower count + source badge + sample post previews from JSONB
+- **Actions per card**: ✅ Approve, ❌ Reject (with optional reason), ▶️ Start Monitoring, 👁️ Open on FB
+- **Bulk actions**: Checkbox selection + "Approve Selected" / "Reject Selected" toolbar
+- **Empty state**: Guidance message when no suggestions exist
+- **Promote to monitoring**: Creates entry in `monitored_fb_pages` table automatically
+
+#### Database
+- **Table**: `discovered_fb_pages` (migration `0008_page_discovery.sql`)
+- **Columns**: id, org_id, page_url, page_name, page_category, follower_count, source, status, sample_posts (JSONB), relevance_score, rejected_reason
+- **Constraints**: UNIQUE(org_id, page_url), indexes on (org_id, status), source, created_at
+- **Rate limit**: Max 50 discoveries per scrape session per org
 
 ### Hashtag Velocity Tab
 - Backed by the organic-viral hashtag velocity pipeline and `/api/v1/organic-viral/hashtags/velocity`
@@ -684,4 +756,5 @@ Creative Studio generates and manages multiple creative variants with festival a
 | Consent | `/dashboard/consent` | DPDP compliance |
 | Monitoring | `/dashboard/monitoring` | System health |
 | Organic Viral | `/dashboard/organic-viral` | Facebook organic monitoring and viral analytics |
+| Organic Viral Discover | `/dashboard/organic-viral` (Discover tab) | Auto-discover similar Facebook pages |
 | Creative | `/dashboard/creative` | Content generation |
