@@ -3108,7 +3108,14 @@ app.post('/posts/ingest-screenshot', async (c) => {
 
     // Convert to base64
     const arrayBuffer = await uploadedFile.arrayBuffer();
-    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+    // Chunk-based base64 encoding to avoid stack overflow on large images
+    const bytes = new Uint8Array(arrayBuffer);
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.slice(i, i + chunkSize));
+    }
+    const base64 = btoa(binary);
     const dataUrl = `data:${uploadedFile.type};base64,${base64}`;
 
     // Use OpenAI Vision to extract post data

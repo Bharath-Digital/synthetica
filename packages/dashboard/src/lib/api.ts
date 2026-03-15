@@ -617,7 +617,7 @@ export async function ingestScreenshot(
   formData.append('screenshot', file);
 
   // Can't use fetchApi directly since it sets Content-Type to application/json
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || '';
+  const apiUrl = API_URL;
   const token = (await import('./supabase')).supabase.auth.getSession()
     .then((s) => s.data?.session?.access_token || '');
 
