@@ -62,6 +62,61 @@ Facebook blocks after ~7 posts when not logged in. To bypass:
 - \`batchNumber = 0\`
 - \`consecutiveEmptyBatches = 0\` — stop after 2 empty batches
 
+### Add This Helper Before The Main Scraping Function
+\`\`\`javascript
+/**
+ * Best-effort extraction of "Related Pages" from FB sidebar.
+ * 5-second time budget, fails silently.
+ */
+async function extractRelatedPages(tab, pageUrl) {
+  const relatedPages = [];
+  const startTime = Date.now();
+  const TIME_BUDGET_MS = 5000;
+
+  try {
+    // Look for "Related Pages" or "Pages you might like" section
+    // This is best-effort — FB changes DOM frequently
+    const snapshot = await tab.accessibility.snapshot();
+    if (!snapshot || !snapshot.children) return relatedPages;
+    
+    // Search for links that look like FB page URLs in the sidebar
+    function findPageLinks(node, depth = 0) {
+      if (Date.now() - startTime > TIME_BUDGET_MS) return;
+      if (depth > 10) return;
+      
+      if (node.role === 'link' && node.name && node.url) {
+        const url = node.url || '';
+        // Match Facebook page URLs (not posts, not profiles)
+        if (url.match(/facebook\.com\/[^/]+\/?$/) && 
+            !url.includes('/posts/') && 
+            !url.includes('/profile.php') &&
+            !url.includes(pageUrl.replace(/\/$/, '').split('/').pop())) {
+          relatedPages.push({
+            pageUrl: url.replace(/\/$/, ''),
+            pageName: node.name,
+            source: \`sidebar:\${pageUrl}\`,
+          });
+        }
+      }
+      
+      if (node.children) {
+        for (const child of node.children) {
+          if (Date.now() - startTime > TIME_BUDGET_MS) return;
+          findPageLinks(child, depth + 1);
+        }
+      }
+    }
+    
+    findPageLinks(snapshot);
+  } catch (err) {
+    // Fail silently — this is best-effort
+    console.log(\`[discovery] Sidebar extraction failed (expected): \${err.message}\`);
+  }
+  
+  return relatedPages.slice(0, 10); // Max 10 related pages
+}
+\`\`\`
+
 ### For each batch (max ${maxInstances} batches):
 
 1. **Create fresh tab**: \`camofox_create_tab(url="${pageUrl}")\`
@@ -76,6 +131,29 @@ Facebook blocks after ~7 posts when not logged in. To bypass:
    - Look for captions/text content near posts
 7. **Filter out already-seen URLs** (check seenUrls)
 8. **Add new posts to allPosts**, mark URLs as seen
+   Immediately after collecting the page's posts, add:
+   \`\`\`javascript
+// Best-effort: extract related pages from sidebar
+const relatedPages = await extractRelatedPages(tab, pageUrl);
+if (relatedPages.length > 0) {
+  console.log(\`[discovery] Found \${relatedPages.length} related pages from sidebar\`);
+  // Post to discovery API if API_URL is set
+  const apiUrl = process.env.SYNTHETICA_API_URL || 'https://synthetica-api.ashwinsokke.workers.dev';
+  for (const rp of relatedPages) {
+    try {
+      await fetch(\`\${apiUrl}/api/organic-viral/discovery\`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pageUrl: rp.pageUrl,
+          pageName: rp.pageName,
+          source: rp.source,
+        }),
+      });
+    } catch { /* ignore individual failures */ }
+  }
+}
+   \`\`\`
 9. **CLOSE the tab**: \`camofox_close_tab(tabId)\` — MANDATORY to reset fingerprint
 10. **Wait 5 seconds** between instances (rate limiting)
 11. If 0 new posts found, increment consecutiveEmptyBatches

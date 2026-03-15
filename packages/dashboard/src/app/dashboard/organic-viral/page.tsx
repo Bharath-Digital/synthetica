@@ -25,6 +25,13 @@ import {
 } from '../../../lib/api';
 import { fetchPagePosts } from '../../../lib/organic-viral-api';
 import {
+  fetchDiscoveredPages,
+  fetchDiscoveryStats,
+  updateDiscoveryStatus,
+  type DiscoveredPage,
+  type DiscoveryStats,
+} from '../../../lib/discovery-api';
+import {
   ANALYSIS_DEFINITIONS,
   DEFAULT_VISIBLE_ANALYSIS_COLUMNS,
   asRecord,
@@ -34,10 +41,11 @@ import {
   type AnalysisKey,
   type NormalizedPost,
 } from '../../../lib/organic-viral-normalized';
+import DiscoveryPanel from '../../../components/organic-viral/DiscoveryPanel';
 import { getAccessToken } from '../../../lib/supabase';
 import CrawlStatus from '../../../components/organic-viral/CrawlStatus';
 
-type TabKey = 'pages' | 'posts' | 'week' | 'crawl';
+type TabKey = 'pages' | 'posts' | 'week' | 'crawl' | 'discover';
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
@@ -59,6 +67,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'posts', label: 'All Posts' },
   { key: 'week', label: 'This Week' },
   { key: 'crawl', label: '🔗 Crawl Status' },
+  { key: 'discover', label: '🔍 Discover' },
 ];
 
 const CORE_POST_COLUMNS = [
@@ -534,6 +543,9 @@ export default function OrganicViralPage() {
     DEFAULT_VISIBLE_ANALYSIS_COLUMNS
   );
   const [isColumnMenuOpen, setIsColumnMenuOpen] = useState(false);
+  const [discoveredPages, setDiscoveredPages] = useState<DiscoveredPage[]>([]);
+  const [discoveryStats, setDiscoveryStats] = useState<DiscoveryStats | null>(null);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const pagePostCountsRequestId = useRef(0);
   const columnMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -736,6 +748,20 @@ export default function OrganicViralPage() {
       window.removeEventListener('mousedown', handlePointerDown);
     };
   }, [isColumnMenuOpen]);
+
+  useEffect(() => {
+    if (activeTab !== 'discover') return;
+    let cancelled = false;
+    setDiscoveryLoading(true);
+    Promise.all([fetchDiscoveredPages(), fetchDiscoveryStats()])
+      .then(([pagesRes, statsRes]) => {
+        if (cancelled) return;
+        if (pagesRes) setDiscoveredPages(pagesRes.pages);
+        if (statsRes) setDiscoveryStats(statsRes);
+      })
+      .finally(() => { if (!cancelled) setDiscoveryLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab]);
 
   const pageNameById = new Map(
     pages.map((page) => [page.id, page.pageName || page.pageUrl] as const)
@@ -1343,6 +1369,40 @@ export default function OrganicViralPage() {
             onRefresh={() => {
               void loadPages();
               void loadPosts();
+            }}
+          />
+        ) : null}
+
+        {activeTab === 'discover' ? (
+          <DiscoveryPanel
+            pages={discoveredPages}
+            stats={discoveryStats}
+            loading={discoveryLoading}
+            onApprove={async (id) => {
+              const result = await updateDiscoveryStatus(id, 'approved');
+              if (result) {
+                setDiscoveredPages(prev => prev.map(p => p.id === id ? { ...p, status: 'approved' as const } : p));
+              }
+            }}
+            onReject={async (id, reason) => {
+              const result = await updateDiscoveryStatus(id, 'rejected', reason);
+              if (result) {
+                setDiscoveredPages(prev => prev.map(p => p.id === id ? { ...p, status: 'rejected' as const } : p));
+              }
+            }}
+            onStartMonitoring={async (id) => {
+              const result = await updateDiscoveryStatus(id, 'monitoring');
+              if (result) {
+                setDiscoveredPages(prev => prev.map(p => p.id === id ? { ...p, status: 'monitoring' as const } : p));
+              }
+            }}
+            onBulkApprove={async (ids) => {
+              await Promise.all(ids.map(id => updateDiscoveryStatus(id, 'approved')));
+              setDiscoveredPages(prev => prev.map(p => ids.includes(p.id) ? { ...p, status: 'approved' as const } : p));
+            }}
+            onBulkReject={async (ids) => {
+              await Promise.all(ids.map(id => updateDiscoveryStatus(id, 'rejected')));
+              setDiscoveredPages(prev => prev.map(p => ids.includes(p.id) ? { ...p, status: 'rejected' as const } : p));
             }}
           />
         ) : null}

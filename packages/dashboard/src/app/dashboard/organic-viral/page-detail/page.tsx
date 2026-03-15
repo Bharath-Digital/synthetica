@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
+import FilterBar, { type DateRange, type ContentTypeFilter } from '@/components/organic-viral/FilterBar';
+import PageAnalyticsHeader from '@/components/organic-viral/PageAnalyticsHeader';
+import PostGrid from '@/components/organic-viral/PostGrid';
 import { triggerScan } from '@/lib/api';
 import { fetchPageDetail, fetchPagePosts } from '@/lib/organic-viral-api';
 import {
@@ -11,9 +14,10 @@ import {
   type AnalysisKey,
   type NormalizedPost,
 } from '@/lib/organic-viral-normalized';
+import { fetchPageStats, type PageStatsResponse } from '@/lib/page-stats-api';
 
 type RecordLike = Record<string, unknown>;
-type ViewMode = 'grid' | 'list';
+type ViewMode = 'grid' | 'list' | 'cards';
 type SortKey = 'viralScore' | 'likesCount' | 'commentsCount' | 'sharesCount' | 'postedAt';
 type SortOrder = 'asc' | 'desc';
 type PostTypeFilter = 'all' | 'reel' | 'video' | 'photo' | 'text' | 'link';
@@ -997,8 +1001,12 @@ function OrganicViralPageDetailInner() {
   const pageId = searchParams.get('id') || '';
   const postId = searchParams.get('postId') || '';
   const [pageDetail, setPageDetail] = useState<NormalizedPageDetail | null>(null);
+  const [pageStats, setPageStats] = useState<PageStatsResponse | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
   const [posts, setPosts] = useState<NormalizedPost[]>([]);
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [dateRange, setDateRange] = useState<DateRange>('all');
+  const [contentTypeFilter, setContentTypeFilter] = useState<ContentTypeFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('cards');
   const [sortBy, setSortBy] = useState<SortKey>('viralScore');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [postTypeFilter, setPostTypeFilter] = useState<PostTypeFilter>('all');
@@ -1084,6 +1092,34 @@ function OrganicViralPageDetailInner() {
   }, [loadPageData]);
 
   useEffect(() => {
+    if (!pageDetail?.id) {
+      setPageStats(null);
+      setStatsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPageStats(null);
+    setStatsLoading(true);
+
+    fetchPageStats(pageDetail.id)
+      .then((stats) => {
+        if (!cancelled && stats) {
+          setPageStats(stats);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStatsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pageDetail?.id]);
+
+  useEffect(() => {
     if (!postId || posts.length === 0) {
       return;
     }
@@ -1122,6 +1158,35 @@ function OrganicViralPageDetailInner() {
     minimumScoreFilter !== null && minimumScoreFilter > 0 ? minimumScoreFilter : DEFAULT_VIRAL_THRESHOLD;
 
   const filteredPosts = posts.filter((post) => {
+    if (dateRange !== 'all' && post.postedAt) {
+      const postDate = new Date(post.postedAt);
+      const now = new Date();
+      const days = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : 90;
+      const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+      if (postDate < cutoff) {
+        return false;
+      }
+    }
+
+    if (contentTypeFilter !== 'all' && post.postType?.toLowerCase() !== contentTypeFilter) {
+      return false;
+    }
+
+    return true;
+  }).slice().sort((left, right) => {
+    if (sortBy === 'postedAt') {
+      const leftValue = getDateValue(left.postedAt) ?? 0;
+      const rightValue = getDateValue(right.postedAt) ?? 0;
+      return sortOrder === 'asc' ? leftValue - rightValue : rightValue - leftValue;
+    }
+
+    const leftValue = left[sortBy];
+    const rightValue = right[sortBy];
+    return sortOrder === 'asc' ? leftValue - rightValue : rightValue - leftValue;
+  });
+
+  const explorerFilteredPosts = posts.filter((post) => {
     const normalizedType = post.postType.toLowerCase();
     const matchesType =
       postTypeFilter === 'all' ||
@@ -1137,7 +1202,7 @@ function OrganicViralPageDetailInner() {
     return matchesType && matchesFrom && matchesTo && matchesScore;
   });
 
-  const sortedPosts = filteredPosts.slice().sort((left, right) => {
+  const sortedPosts = explorerFilteredPosts.slice().sort((left, right) => {
     if (sortBy === 'postedAt') {
       const leftValue = getDateValue(left.postedAt) ?? 0;
       const rightValue = getDateValue(right.postedAt) ?? 0;
@@ -1149,15 +1214,20 @@ function OrganicViralPageDetailInner() {
     return sortOrder === 'asc' ? leftValue - rightValue : rightValue - leftValue;
   });
 
-  const totalLikes = filteredPosts.reduce((sum, post) => sum + post.likesCount, 0);
+  const totalLikes = explorerFilteredPosts.reduce((sum, post) => sum + post.likesCount, 0);
   const averageEngagement =
-    filteredPosts.length > 0
-      ? filteredPosts.reduce((sum, post) => sum + post.likesCount + post.commentsCount + post.sharesCount, 0) /
-        filteredPosts.length
+    explorerFilteredPosts.length > 0
+      ? explorerFilteredPosts.reduce(
+          (sum, post) => sum + post.likesCount + post.commentsCount + post.sharesCount,
+          0
+        ) / explorerFilteredPosts.length
       : 0;
   const viralRate =
-    filteredPosts.length > 0
-      ? (filteredPosts.filter((post) => post.viralScore >= viralThreshold).length / filteredPosts.length) * 100
+    explorerFilteredPosts.length > 0
+      ? (
+          explorerFilteredPosts.filter((post) => post.viralScore >= viralThreshold).length /
+          explorerFilteredPosts.length
+        ) * 100
       : 0;
 
   if (isLoading) {
@@ -1281,163 +1351,251 @@ function OrganicViralPageDetailInner() {
         />
       </section>
 
-      <section className="surface p-5 lg:p-6">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-text-muted)]">
-              Post Explorer
-            </p>
-            <h2 className="mt-2 font-display text-2xl font-medium text-[var(--color-text-primary)]">
-              All scanned posts
-            </h2>
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-              Showing {sortedPosts.length} of {posts.length} loaded posts.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] p-1.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)]'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-              }`}
-            >
-              Grid
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)]'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-              }`}
-            >
-              List
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-6 grid gap-4 border-t border-[var(--color-border-subtle)] pt-6 md:grid-cols-2 xl:grid-cols-6">
-          <label className="flex flex-col gap-2 xl:col-span-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-              Sort by
-            </span>
-            <select
-              value={sortBy}
-              onChange={(event) => setSortBy(event.target.value as SortKey)}
-              className="input"
-            >
-              {SORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-              Order
-            </span>
-            <button
-              type="button"
-              onClick={() => setSortOrder((current) => (current === 'desc' ? 'asc' : 'desc'))}
-              className="input flex items-center justify-between text-left"
-            >
-              <span>{sortOrder === 'desc' ? 'Descending' : 'Ascending'}</span>
-              <IconSort className="h-4 w-4 text-[var(--color-text-muted)]" />
-            </button>
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-              Post type
-            </span>
-            <select
-              value={postTypeFilter}
-              onChange={(event) => setPostTypeFilter(event.target.value as PostTypeFilter)}
-              className="input"
-            >
-              {POST_TYPE_OPTIONS.map((type) => (
-                <option key={type} value={type}>
-                  {type === 'all' ? 'All types' : formatLabel(type)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-              From
-            </span>
-            <input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="input" />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-              To
-            </span>
-            <input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="input" />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
-              Min viral score
-            </span>
-            <input
-              type="number"
-              min="0"
-              step="0.1"
-              inputMode="decimal"
-              value={minViralScore}
-              onChange={(event) => setMinViralScore(event.target.value)}
-              placeholder="0.0"
-              className="input"
-            />
-          </label>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] pb-5 text-sm text-[var(--color-text-secondary)]">
-          <p>Results update instantly as you change sort and filter controls.</p>
-          <button type="button" onClick={handleResetFilters} className="btn btn-ghost px-0">
-            Reset filters
-          </button>
-        </div>
-
-        <div className="mt-6">
-          {sortedPosts.length === 0 ? (
-            <EmptyState
-              title="No posts match these filters"
-              description="Try widening the date range, lowering the viral score threshold, or switching the post type."
-              action={
-                <button type="button" onClick={handleResetFilters} className="btn btn-primary">
-                  Clear filters
-                </button>
+      <PageAnalyticsHeader
+        pageName={pageDetail.pageName ?? null}
+        followerCount={pageDetail.followerCount ?? null}
+        stats={
+          pageStats
+            ? {
+                totalPosts: pageStats.totalPosts,
+                viralPosts: pageStats.viralPosts,
+                avgEngagement: pageStats.avgEngagement,
+                topContentType: pageStats.topContentType,
+                lastScanAt: pageStats.lastScanAt,
+                activeScanJob: pageStats.activeScanJob,
               }
-            />
-          ) : viewMode === 'grid' ? (
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-              {sortedPosts.map((post) => (
-                <PostCard key={post.id || post.postUrl || `${post.postedAt}-${post.caption}`} post={post} onSelect={handleSelectPost} />
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {sortedPosts.map((post) => (
-                <PostListRow
-                  key={post.id || post.postUrl || `${post.postedAt}-${post.caption}`}
-                  post={post}
-                  onSelect={handleSelectPost}
-                />
-              ))}
-            </div>
-          )}
+            : null
+        }
+        loading={statsLoading}
+        onScanNow={() => {
+          if (pageDetail.id) {
+            void handleScanNow();
+          }
+        }}
+        scanInProgress={pageStats?.activeScanJob ?? false}
+      />
+
+      <div className="mt-4">
+        <FilterBar
+          dateRange={dateRange}
+          contentType={contentTypeFilter}
+          sortKey={sortBy}
+          sortOrder={sortOrder}
+          onDateRangeChange={setDateRange}
+          onContentTypeChange={setContentTypeFilter}
+          onSortChange={(key, order) => {
+            setSortBy(key);
+            setSortOrder(order);
+          }}
+        />
+      </div>
+
+      <div className="mt-4 flex gap-2">
+        <button
+          type="button"
+          onClick={() => setViewMode('grid')}
+          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            viewMode !== 'cards'
+              ? 'bg-blue-600 text-white'
+              : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
+          }`}
+        >
+          📋 Table
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('cards')}
+          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            viewMode === 'cards'
+              ? 'bg-blue-600 text-white'
+              : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
+          }`}
+        >
+          🃏 Cards
+        </button>
+      </div>
+
+      {viewMode === 'cards' ? (
+        <div className="mt-4">
+          <PostGrid
+            posts={filteredPosts}
+            loading={isLoading}
+            onPostClick={(post) => {
+              if (post.postUrl) {
+                window.open(post.postUrl, '_blank');
+              }
+            }}
+          />
         </div>
-      </section>
+      ) : (
+        <section className="surface p-5 lg:p-6">
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-text-muted)]">
+                Post Explorer
+              </p>
+              <h2 className="mt-2 font-display text-2xl font-medium text-[var(--color-text-primary)]">
+                All scanned posts
+              </h2>
+              <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+                Showing {sortedPosts.length} of {posts.length} loaded posts.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] p-1.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)]'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                Grid
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                  viewMode === 'list'
+                    ? 'bg-[var(--color-primary)] text-[var(--color-text-inverted)]'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                List
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-4 border-t border-[var(--color-border-subtle)] pt-6 md:grid-cols-2 xl:grid-cols-6">
+            <label className="flex flex-col gap-2 xl:col-span-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                Sort by
+              </span>
+              <select
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as SortKey)}
+                className="input"
+              >
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                Order
+              </span>
+              <button
+                type="button"
+                onClick={() => setSortOrder((current) => (current === 'desc' ? 'asc' : 'desc'))}
+                className="input flex items-center justify-between text-left"
+              >
+                <span>{sortOrder === 'desc' ? 'Descending' : 'Ascending'}</span>
+                <IconSort className="h-4 w-4 text-[var(--color-text-muted)]" />
+              </button>
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                Post type
+              </span>
+              <select
+                value={postTypeFilter}
+                onChange={(event) => setPostTypeFilter(event.target.value as PostTypeFilter)}
+                className="input"
+              >
+                {POST_TYPE_OPTIONS.map((type) => (
+                  <option key={type} value={type}>
+                    {type === 'all' ? 'All types' : formatLabel(type)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                From
+              </span>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(event) => setDateFrom(event.target.value)}
+                className="input"
+              />
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                To
+              </span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(event) => setDateTo(event.target.value)}
+                className="input"
+              />
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-text-muted)]">
+                Min viral score
+              </span>
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                inputMode="decimal"
+                value={minViralScore}
+                onChange={(event) => setMinViralScore(event.target.value)}
+                placeholder="0.0"
+                className="input"
+              />
+            </label>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] pb-5 text-sm text-[var(--color-text-secondary)]">
+            <p>Results update instantly as you change sort and filter controls.</p>
+            <button type="button" onClick={handleResetFilters} className="btn btn-ghost px-0">
+              Reset filters
+            </button>
+          </div>
+
+          <div className="mt-6">
+            {sortedPosts.length === 0 ? (
+              <EmptyState
+                title="No posts match these filters"
+                description="Try widening the date range, lowering the viral score threshold, or switching the post type."
+                action={
+                  <button type="button" onClick={handleResetFilters} className="btn btn-primary">
+                    Clear filters
+                  </button>
+                }
+              />
+            ) : viewMode === 'grid' ? (
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+                {sortedPosts.map((post) => (
+                  <PostCard key={post.id || post.postUrl || `${post.postedAt}-${post.caption}`} post={post} onSelect={handleSelectPost} />
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {sortedPosts.map((post) => (
+                  <PostListRow
+                    key={post.id || post.postUrl || `${post.postedAt}-${post.caption}`}
+                    post={post}
+                    onSelect={handleSelectPost}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {selectedPost ? <PostModal post={selectedPost} onClose={handleCloseModal} /> : null}
     </div>
