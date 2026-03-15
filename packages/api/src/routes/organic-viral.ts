@@ -171,6 +171,15 @@ interface OrganicViralCommentSentiment extends CommentSentimentAnalysis {
   updatedAt: string;
 }
 
+interface OrganicViralPageStatsResponse {
+  totalPosts: number;
+  viralPosts: number;
+  avgEngagement: number;
+  topContentType: string | null;
+  lastScanAt: string | null;
+  activeScanJob: boolean;
+}
+
 const ORGANIC_VIRAL_ANALYSIS_TYPES = [
   'dna',
   'velocity',
@@ -3440,6 +3449,71 @@ app.post('/pages/:id/reactivate', async (c) => {
   } catch (error) {
     console.error('Page reactivation failed:', error);
     return c.json({ success: false, error: 'Reactivation failed' }, 500);
+  }
+});
+
+// GET /api/v1/organic-viral/pages/:id/stats - Aggregated stats for a monitored page
+app.get('/pages/:id/stats', async (c) => {
+  const user = c.get('user');
+  const pageId = c.req.param('id');
+
+  try {
+    const sql = createSql(c.env);
+    const monitoredPageRows = await sql`
+      SELECT follower_count, last_scan_at
+      FROM monitored_fb_pages
+      WHERE id = ${pageId} AND org_id = ${user.orgId}
+      LIMIT 1
+    `;
+    const monitoredPage = monitoredPageRows[0] as Record<string, unknown> | undefined;
+
+    if (!monitoredPage) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Monitored page not found',
+      }, 404);
+    }
+
+    const followerCount = toNumber(monitoredPage['follower_count']);
+    const statsRows = await sql`
+      SELECT
+        COUNT(*)::int as total_posts,
+        COUNT(*) FILTER (WHERE viral_score >= 40)::int as viral_posts,
+        AVG(
+          CASE WHEN ${followerCount}::int > 0
+          THEN (COALESCE(likes_count, 0) + COALESCE(comments_count, 0) + COALESCE(shares_count, 0))::float / ${followerCount}::int
+          ELSE 0 END
+        ) as avg_engagement,
+        mode() WITHIN GROUP (ORDER BY post_type) as top_content_type
+      FROM fb_organic_posts
+      WHERE page_id = ${pageId} AND org_id = ${user.orgId}
+    `;
+    const stats = statsRows[0] as Record<string, unknown> | undefined;
+
+    const activeScanJobRows = await sql`
+      SELECT id
+      FROM organic_viral_scan_jobs
+      WHERE status IN ('queued', 'running') AND org_id = ${user.orgId}
+      LIMIT 1
+    `;
+
+    return c.json<ApiResponse<OrganicViralPageStatsResponse>>({
+      success: true,
+      data: {
+        totalPosts: toNumber(stats?.['total_posts']),
+        viralPosts: toNumber(stats?.['viral_posts']),
+        avgEngagement: toNullableNumber(stats?.['avg_engagement']) ?? 0,
+        topContentType: toNullableString(stats?.['top_content_type']),
+        lastScanAt: toNullableString(monitoredPage['last_scan_at']),
+        activeScanJob: activeScanJobRows.length > 0,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching monitored page stats:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to fetch page stats',
+    }, 500);
   }
 });
 
