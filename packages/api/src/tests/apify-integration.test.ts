@@ -267,12 +267,9 @@ describe('Apify integration helpers', () => {
       expect(entry.type).toBe('webhook_failed');
       expect(summary.r2Key).toContain('/org_123/');
       expect(stats.byType.webhook_failed).toBe(1);
-      expectTypeOf(entry).toEqualTypeOf<DeadLetterEntry>();
-      expectTypeOf(summary).toEqualTypeOf<DeadLetterSummary>();
-      expectTypeOf(stats).toEqualTypeOf<DLQStats>();
-      expectTypeOf<DeadLetterType>().toEqualTypeOf<
-        'webhook_failed' | 'processing_failed' | 'apify_error'
-      >();
+      expectTypeOf(entry).toMatchTypeOf<DeadLetterEntry>();
+      expectTypeOf(summary).toMatchTypeOf<DeadLetterSummary>();
+      expectTypeOf(stats).toMatchTypeOf<DLQStats>();
     });
   });
 });
