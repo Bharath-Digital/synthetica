@@ -30,6 +30,7 @@ import batchScanRoutes from './routes/batch-scan.js';
 import mediaUploadRoutes from './routes/media-upload.js';
 import crawlStatusRoutes from './routes/crawl-status.js';
 import webhookRoutes from './routes/webhooks.js';
+import apifyStatsRoutes from './routes/apify-stats.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -90,6 +91,7 @@ app.use('/api/v1/organic-viral/*', async (c, next) => {
 app.use('/api/v1/batch/*', authMiddleware);
 app.use('/api/v1/media-upload/*', authMiddleware);
 app.use('/api/v1/crawl/*', authMiddleware);
+app.use('/api/v1/apify-stats/*', authMiddleware);
 
 // Mount routes
 app.route('/api/v1/brands', brandsRoutes);
@@ -108,6 +110,7 @@ app.route('/api/v1/organic-viral', mediaRoutes);
 app.route('/api/v1/batch', batchScanRoutes);
 app.route('/api/v1/media-upload', mediaUploadRoutes);
 app.route('/api/v1/crawl', crawlStatusRoutes);
+app.route('/api/v1/apify-stats', apifyStatsRoutes);
 
 // 404 handler
 app.notFound((c) => {
