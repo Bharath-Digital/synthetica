@@ -42,11 +42,12 @@ import {
   type AnalysisKey,
   type NormalizedPost,
 } from '../../../lib/organic-viral-normalized';
+import ApifyDashboard from '../../../components/organic-viral/ApifyDashboard';
 import DiscoveryPanel from '../../../components/organic-viral/DiscoveryPanel';
 import { getAccessToken } from '../../../lib/supabase';
 import CrawlStatus from '../../../components/organic-viral/CrawlStatus';
 
-type TabKey = 'pages' | 'posts' | 'week' | 'crawl' | 'discover';
+type TabKey = 'pages' | 'posts' | 'week' | 'crawl' | 'discover' | 'apify';
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
@@ -69,6 +70,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'week', label: 'This Week' },
   { key: 'crawl', label: '🔗 Crawl Status' },
   { key: 'discover', label: '🔍 Discover' },
+  { key: 'apify', label: '📡 Apify Scraping' },
 ];
 
 const CORE_POST_COLUMNS = [
@@ -1449,6 +1451,8 @@ export default function OrganicViralPage() {
             }}
           />
         ) : null}
+
+        {activeTab === 'apify' && <ApifyDashboard />}
       </section>
 
       {isAddModalOpen ? (
