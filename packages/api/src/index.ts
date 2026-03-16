@@ -29,6 +29,7 @@ import mediaRoutes from './routes/media.js';
 import batchScanRoutes from './routes/batch-scan.js';
 import mediaUploadRoutes from './routes/media-upload.js';
 import crawlStatusRoutes from './routes/crawl-status.js';
+import webhookRoutes from './routes/webhooks.js';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -51,7 +52,7 @@ app.use('*', cors({
     'https://synthetica-dashboard.pages.dev',
   ],
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Content-Type', 'Authorization'],
+  allowHeaders: ['Content-Type', 'Authorization', 'apikey'],
   exposeHeaders: ['X-Request-Id', 'X-RateLimit-Remaining'],
   maxAge: 86400,
   credentials: true,
@@ -59,6 +60,9 @@ app.use('*', cors({
 
 // Health check (no auth required)
 app.route('/api/v1/health', healthRoutes);
+
+// Apify webhooks (authenticated via secret path param, not JWT)
+app.route('/api/v1/webhooks', webhookRoutes);
 
 // Public media route (no auth — videos load via <video src="..."> in dashboard)
 app.route('/api/v1/organic-viral', mediaRoutes);
@@ -126,6 +130,23 @@ export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledEvent, env: Record<string, string>, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(handleScheduledScan(event, env));
+    ctx.waitUntil((async () => {
+      try {
+        const neonUrl = env.NEON_DATABASE_URL || env.NEON_URL || '';
+
+        // Process Apify webhook staging queue
+        if (event.cron === '*/5 * * * *') {
+          const scanProcessorModulePath = './services/scan-processor.js';
+          const { processStaginQueue } = await import(scanProcessorModulePath);
+          const apifyToken = (env as any).APIFY_TOKEN || '';
+          if (neonUrl && apifyToken) {
+            await processStaginQueue(neonUrl, apifyToken, 10);
+          }
+        }
+      } catch (error) {
+        console.error('[apify-webhooks] Scheduled staging processor failed:', error);
+      }
+    })());
   },
 };
 
