@@ -9,6 +9,22 @@ import type { HonoEnv } from '../types';
 
 const app = new Hono<HonoEnv>();
 
+const CREATE_ORGANIC_VIRAL_SCAN_QUEUE_TABLE = `
+  CREATE TABLE IF NOT EXISTS organic_viral_scan_queue (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    scan_type TEXT DEFAULT 'full',
+    priority INTEGER DEFAULT 5,
+    status TEXT DEFAULT 'pending',
+    posts_found INTEGER DEFAULT 0,
+    media_downloaded INTEGER DEFAULT 0,
+    error TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  );
+`;
+
 const poolCache = new Map<string, InstanceType<typeof pg.Pool>>();
 function getPool(env: HonoEnv['Bindings']) {
   const connStr = (env.HYPERDRIVE?.connectionString || env.NEON_DATABASE_URL) as string;
@@ -27,7 +43,7 @@ app.post('/scan-all', async (c) => {
   const pool = getPool(c.env);
 
   try {
-    const d1 = c.env.SYNTHETICA_DB;
+    await pool.query(CREATE_ORGANIC_VIRAL_SCAN_QUEUE_TABLE);
 
     const pages = await pool.query(
       'SELECT id, page_name FROM monitored_fb_pages WHERE org_id = $1 AND status = $2',
@@ -41,10 +57,11 @@ app.post('/scan-all', async (c) => {
     const jobIds: string[] = [];
     for (const page of pages.rows) {
       const jobId = generateId();
-      await d1.prepare(
+      await pool.query(
         `INSERT INTO organic_viral_scan_queue (id, org_id, page_id, scan_type, status, priority)
-         VALUES (?, ?, ?, 'full', 'pending', 5)`
-      ).bind(jobId, orgId, page.id).run();
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [jobId, orgId, page.id, 'full', 'pending', 5]
+      );
       jobIds.push(jobId);
     }
 
