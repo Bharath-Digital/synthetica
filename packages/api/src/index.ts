@@ -129,28 +129,63 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledEvent, env: Record<string, string>, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(handleScheduledScan(event, env));
-    ctx.waitUntil((async () => {
-      try {
-        const neonUrl = env.NEON_DATABASE_URL || env.NEON_URL || '';
-
-        // Process Apify webhook staging queue
-        if (event.cron === '*/5 * * * *') {
-          const scanProcessorModulePath = './services/scan-processor.js';
-          const { processStaginQueue } = await import(scanProcessorModulePath);
-          const apifyToken = (env as any).APIFY_TOKEN || '';
-          if (neonUrl && apifyToken) {
-            await processStaginQueue(neonUrl, apifyToken, 10);
-          }
-        }
-      } catch (error) {
-        console.error('[apify-webhooks] Scheduled staging processor failed:', error);
-      }
-    })());
+    void ctx;
+    await handleScheduledScan(event, env);
   },
 };
 
 async function handleScheduledScan(event: ScheduledEvent, env: Record<string, string>): Promise<void> {
+  const neonUrl = env.NEON_DATABASE_URL || env.NEON_URL || '';
+  if (!neonUrl) {
+    console.error('[scheduled] Missing Neon connection URL');
+    return;
+  }
+
+  const apifyToken = env.APIFY_TOKEN || '';
+  const cron = event.cron;
+
+  console.log('[scheduled] Cron triggered', { cron, scheduledTime: event.scheduledTime });
+
+  try {
+    if (cron === '*/5 * * * *') {
+      const { processStaginQueue } = await import('./services/scan-processor.js');
+      if (apifyToken) {
+        const result = await processStaginQueue(neonUrl, apifyToken, 10);
+        console.log('[scheduled] Staging queue processed', result);
+      }
+    } else if (cron === '0 6 * * *') {
+      const { handleScheduledApifyScan } = await import('./services/apify-cron.js');
+      await handleScheduledApifyScan(neonUrl, { ...env, SCAN_TYPE: 'metadata' });
+    } else if (cron === '0 8 */3 * *') {
+      const { handleScheduledApifyScan } = await import('./services/apify-cron.js');
+      await handleScheduledApifyScan(neonUrl, { ...env, SCAN_TYPE: 'posts' });
+    } else if (cron === '0 3 * * 0') {
+      const dataRetentionModulePath = './services/data-retention.js' as string;
+      const { runDataRetention } = await import(dataRetentionModulePath);
+      await runDataRetention(neonUrl, env);
+    } else if (cron === '0 4 * * *') {
+      const { autoReactivatePausedPages } = await import('./services/circuit-breaker.js');
+      const { neon: neonFn } = await import('@neondatabase/serverless');
+      const sql = neonFn(neonUrl) as NeonQueryFunction<false, false>;
+      const orgs = await sql`
+        SELECT DISTINCT org_id FROM monitored_fb_pages WHERE status = 'paused'
+      ` as Array<{ org_id: string }>;
+      for (const org of orgs) {
+        const count = await autoReactivatePausedPages(sql as any, org.org_id);
+        if (count > 0) {
+          console.log('[scheduled] Reactivated', count, 'pages for org', org.org_id);
+        }
+      }
+    } else {
+      console.log('[scheduled] Unknown cron pattern, running legacy scan:', cron);
+      await handleLegacyScan(event, env);
+    }
+  } catch (error) {
+    console.error('[scheduled] Cron handler failed', { cron, error });
+  }
+}
+
+async function handleLegacyScan(event: ScheduledEvent, env: Record<string, string>): Promise<void> {
   console.log('[organic-viral] Scheduled scan triggered', {
     cron: event.cron,
     scheduledTime: event.scheduledTime,
