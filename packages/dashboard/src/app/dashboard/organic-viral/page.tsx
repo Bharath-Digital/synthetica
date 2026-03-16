@@ -602,7 +602,7 @@ export default function OrganicViralPage() {
 
         return [
           page.id,
-          readPaginationTotal(response.data) ?? posts.length,
+          readPaginationTotal(response) ?? readPaginationTotal(response.data) ?? posts.length,
         ] as const;
       })
     );
