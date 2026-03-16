@@ -65,6 +65,19 @@ export interface PredictionResultRecord {
   createdAt: string;
 }
 
+export interface ApifyWebhookStagingRecord {
+  id: string;
+  orgId: string;
+  runId: string;
+  datasetId: string;
+  actorId: string | null;
+  payload: Record<string, unknown>;
+  status: string;
+  processedAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
 // Schema SQL (embedded for runtime execution)
 const SCHEMA_SQL = `
 -- Demographics tables
@@ -192,6 +205,38 @@ CREATE TABLE IF NOT EXISTS prediction_results (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_pred_session ON prediction_results(session_id);
+
+/* Apify webhook staging (raw results before processing) */
+CREATE TABLE IF NOT EXISTS apify_webhook_staging (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  dataset_id TEXT NOT NULL,
+  actor_id TEXT,
+  payload JSONB NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  processed_at TIMESTAMPTZ,
+  error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+/* Apify cost tracking */
+CREATE TABLE IF NOT EXISTS apify_cost_tracker (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  cost_usd NUMERIC(10,4) NOT NULL DEFAULT 0,
+  items_scraped INTEGER NOT NULL DEFAULT 0,
+  pages_in_run INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'running',
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  completed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+/* Add unique constraint for post deduplication */
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fb_posts_page_fbpostid ON fb_organic_posts (page_id, fb_post_id) WHERE fb_post_id IS NOT NULL;
 `;
 
 /**
@@ -881,6 +926,21 @@ function mapMonitoredFBPage(row: Record<string, unknown>): MonitoredFBPage {
   };
 }
 
+function mapApifyWebhookStaging(row: Record<string, unknown>): ApifyWebhookStagingRecord {
+  return {
+    id: String(row['id']),
+    orgId: String(row['org_id']),
+    runId: String(row['run_id']),
+    datasetId: String(row['dataset_id']),
+    actorId: toNullableString(row['actor_id']),
+    payload: (row['payload'] as Record<string, unknown>) ?? {},
+    status: String(row['status'] ?? 'pending'),
+    processedAt: toNullableString(row['processed_at']),
+    error: toNullableString(row['error']),
+    createdAt: String(row['created_at']),
+  };
+}
+
 /**
  * Convert an R2 key like "organic-viral/orgId/pageId/postId/video.mp4"
  * into the serving URL "/api/v1/organic-viral/media/orgId/pageId/postId/video.mp4"
@@ -1057,6 +1117,20 @@ export async function getMonitoredPagesByOrg(
   return rows.map((row) => mapMonitoredFBPage(row as Record<string, unknown>));
 }
 
+export async function getActivePagesByOrg(
+  sql: NeonQueryFunction<false, false>,
+  orgId: string
+): Promise<MonitoredFBPage[]> {
+  const rows = await sql`
+    SELECT * FROM monitored_fb_pages
+    WHERE org_id = ${orgId}
+      AND status = 'active'
+    ORDER BY created_at DESC
+  `;
+
+  return rows.map((row) => mapMonitoredFBPage(row as Record<string, unknown>));
+}
+
 export async function getMonitoredPageById(
   sql: NeonQueryFunction<false, false>,
   id: string
@@ -1083,7 +1157,7 @@ export async function deleteMonitoredPage(
 
 export async function updateMonitoredPage(
   sql: NeonQueryFunction<false, false>,
-  id: string,
+  pageId: string,
   updates: UpdateMonitoredFBPageInput
 ): Promise<MonitoredFBPage | null> {
   const setClauses: string[] = ['updated_at = NOW()'];
@@ -1127,10 +1201,10 @@ export async function updateMonitoredPage(
   }
 
   if (values.length === 0) {
-    return getMonitoredPageById(sql, id);
+    return getMonitoredPageById(sql, pageId);
   }
 
-  values.push(id);
+  values.push(pageId);
   const rows = await sql(
     `UPDATE monitored_fb_pages
      SET ${setClauses.join(', ')}
@@ -1141,6 +1215,78 @@ export async function updateMonitoredPage(
 
   const row = rows[0];
   return row ? mapMonitoredFBPage(row as Record<string, unknown>) : null;
+}
+
+export async function upsertWebhookStaging(
+  sql: NeonQueryFunction<false, false>,
+  data: {
+    id: string;
+    orgId: string;
+    runId: string;
+    datasetId: string;
+    actorId?: string | null;
+    payload: Record<string, unknown>;
+  }
+): Promise<ApifyWebhookStagingRecord> {
+  const rows = await sql(
+    `INSERT INTO apify_webhook_staging (
+       id, org_id, run_id, dataset_id, actor_id, payload
+     )
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     ON CONFLICT (id) DO UPDATE SET
+       org_id = EXCLUDED.org_id,
+       run_id = EXCLUDED.run_id,
+       dataset_id = EXCLUDED.dataset_id,
+       actor_id = EXCLUDED.actor_id,
+       payload = EXCLUDED.payload,
+       status = 'pending',
+       processed_at = NULL,
+       error = NULL
+     RETURNING *`,
+    [
+      data.id,
+      data.orgId,
+      data.runId,
+      data.datasetId,
+      data.actorId ?? null,
+      JSON.stringify(data.payload),
+    ]
+  );
+
+  return mapApifyWebhookStaging(rows[0] as Record<string, unknown>);
+}
+
+export async function getPendingWebhookStaging(
+  sql: NeonQueryFunction<false, false>,
+  limit: number = 100
+): Promise<ApifyWebhookStagingRecord[]> {
+  const safeLimit = Math.max(1, Math.min(1000, limit));
+  const rows = await sql`
+    SELECT * FROM apify_webhook_staging
+    WHERE status = 'pending'
+    ORDER BY created_at ASC
+    LIMIT ${safeLimit}
+  `;
+
+  return rows.map((row) => mapApifyWebhookStaging(row as Record<string, unknown>));
+}
+
+export async function markWebhookStagingProcessed(
+  sql: NeonQueryFunction<false, false>,
+  id: string,
+  error?: string
+): Promise<ApifyWebhookStagingRecord | null> {
+  const rows = await sql`
+    UPDATE apify_webhook_staging
+    SET status = ${error ? 'failed' : 'processed'},
+        processed_at = NOW(),
+        error = ${error ?? null}
+    WHERE id = ${id}
+    RETURNING *
+  `;
+
+  const row = rows[0];
+  return row ? mapApifyWebhookStaging(row as Record<string, unknown>) : null;
 }
 
 export async function createFBPost(
