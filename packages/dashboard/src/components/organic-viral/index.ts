@@ -18,3 +18,4 @@ export type {
   DiscoveredPage,
   DiscoveryStats,
 } from './DiscoveryPanel';
+export { default as ApifyDashboard } from './ApifyDashboard';
