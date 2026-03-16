@@ -59,7 +59,7 @@ crons = [
   "0 6 * * *",     # Daily 6:00 AM UTC — Apify page metadata refresh
   "0 8 */3 * *",   # Every 3 days at 8:00 AM UTC — Apify posts scrape
   "*/5 * * * *",   # Every 5 minutes — Process Apify webhook staging queue
-  "0 3 * * 0",     # Weekly Sunday 3:00 AM UTC — Data retention/archival
+  "0 3 1 * *",     # Monthly 1st at 3:00 AM UTC — Data retention/archival
   "0 4 * * *",     # Daily 4:00 AM UTC — Auto-reactivate paused pages (circuit breaker)
 ]
 
