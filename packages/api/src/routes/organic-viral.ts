@@ -3570,6 +3570,186 @@ app.get('/pages/:id/stats', async (c) => {
   }
 });
 
+// POST /pages/:id/refresh-metadata — Start a metadata refresh for a monitored page
+app.post('/pages/:id/refresh-metadata', async (c) => {
+  const user = c.get('user');
+  const pageId = c.req.param('id');
+
+  try {
+    const sql = createSql(c.env);
+    const page = await getMonitoredPageById(sql, pageId);
+
+    if (!page || page.orgId !== user.orgId) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Page not found',
+      }, 404);
+    }
+
+    if (!c.env.APIFY_TOKEN) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Apify integration is not configured',
+      }, 500);
+    }
+
+    const rateLimitKey = `refresh:${pageId}`;
+    const existingRefresh = await c.env.RATE_LIMIT_KV?.get(rateLimitKey);
+
+    if (existingRefresh) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Metadata refresh already requested recently',
+      }, 429);
+    }
+
+    const apifyUrl = new URL('https://api.apify.com/v2/acts/apify~facebook-pages-scraper/runs');
+    apifyUrl.searchParams.set('token', c.env.APIFY_TOKEN);
+
+    const response = await fetch(apifyUrl.toString(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        startUrls: [{ url: page.pageUrl }],
+      }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      console.error('Metadata refresh failed:', response.status, errorBody);
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Failed to start metadata refresh',
+      }, 500);
+    }
+
+    const result = await response.json() as { data?: { id?: string } };
+    const runId = result.data?.id;
+
+    if (!runId) {
+      console.error('Metadata refresh failed: Missing Apify run ID', result);
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Failed to start metadata refresh',
+      }, 500);
+    }
+
+    await c.env.RATE_LIMIT_KV?.put(
+      rateLimitKey,
+      JSON.stringify({ startedAt: Date.now(), runId }),
+      { expirationTtl: 60 * 60 }
+    );
+
+    return c.json<ApiResponse<{ runId: string; message: string }>>({
+      success: true,
+      data: {
+        runId,
+        message: 'Metadata refresh started',
+      },
+    }, 202);
+  } catch (error) {
+    console.error('Metadata refresh failed:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to start metadata refresh',
+    }, 500);
+  }
+});
+
+// POST /pages/refresh-all — Start metadata refresh runs for all active monitored pages
+app.post('/pages/refresh-all', async (c) => {
+  const user = c.get('user');
+
+  try {
+    const sql = createSql(c.env);
+    const monitoredPages = await getMonitoredPagesByOrg(sql, user.orgId);
+    const activePages = monitoredPages.filter((page) => page.status === 'active');
+
+    if (!c.env.APIFY_TOKEN) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Apify integration is not configured',
+      }, 500);
+    }
+
+    const rateLimitKey = `refresh-all:${user.orgId}`;
+    const existingRefresh = await c.env.RATE_LIMIT_KV?.get(rateLimitKey);
+
+    if (existingRefresh) {
+      return c.json<ApiResponse<never>>({
+        success: false,
+        error: 'Bulk metadata refresh already requested recently',
+      }, 429);
+    }
+
+    const runIds: string[] = [];
+    const batchSize = 25;
+
+    for (let i = 0; i < activePages.length; i += batchSize) {
+      const batch = activePages.slice(i, i + batchSize);
+      const apifyUrl = new URL('https://api.apify.com/v2/acts/apify~facebook-pages-scraper/runs');
+      apifyUrl.searchParams.set('token', c.env.APIFY_TOKEN);
+
+      const response = await fetch(apifyUrl.toString(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          startUrls: batch.map((page) => ({ url: page.pageUrl })),
+        }),
+      });
+
+      if (!response.ok) {
+        const errorBody = await response.text();
+        console.error('Bulk metadata refresh failed:', response.status, errorBody);
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Failed to start metadata refresh',
+        }, 500);
+      }
+
+      const result = await response.json() as { data?: { id?: string } };
+      const runId = result.data?.id;
+
+      if (!runId) {
+        console.error('Bulk metadata refresh failed: Missing Apify run ID', result);
+        return c.json<ApiResponse<never>>({
+          success: false,
+          error: 'Failed to start metadata refresh',
+        }, 500);
+      }
+
+      runIds.push(runId);
+    }
+
+    if (activePages.length > 0) {
+      await c.env.RATE_LIMIT_KV?.put(
+        rateLimitKey,
+        JSON.stringify({ startedAt: Date.now(), runIds }),
+        { expirationTtl: 6 * 60 * 60 }
+      );
+    }
+
+    return c.json<ApiResponse<{ batches: number; totalPages: number; runIds: string[] }>>({
+      success: true,
+      data: {
+        batches: Math.ceil(activePages.length / batchSize),
+        totalPages: activePages.length,
+        runIds,
+      },
+    }, 202);
+  } catch (error) {
+    console.error('Bulk metadata refresh failed:', error);
+    return c.json<ApiResponse<never>>({
+      success: false,
+      error: 'Failed to start metadata refresh',
+    }, 500);
+  }
+});
+
 export default app;
 
 // --- Helper: update post enrichment fields ---

@@ -22,6 +22,8 @@ export interface Env {
   SUPABASE_PROJECT_REF?: string;
   ANTHROPIC_API_KEY: string;
   OPENAI_API_KEY?: string;
+  APIFY_TOKEN?: string;
+  APIFY_WEBHOOK_SECRET?: string;
   API_VERSION: string;
   SCRAPER_ENDPOINT_URL?: string;
 
