@@ -40,7 +40,7 @@ id = "05133c5e4387464997ca4323b5c35782"
 
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
-id = "placeholder-rate-limit-kv-id"
+id = "720f29277749421dbd3142114202b868"
 
 # ============================================
 # Staging Environment
@@ -74,7 +74,7 @@ bucket_name = "synthetica-assets-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "RATE_LIMIT_KV"
-id = "placeholder-rate-limit-kv-id"
+id = "720f29277749421dbd3142114202b868"
 
 # ============================================
 # Production Environment
@@ -101,4 +101,4 @@ bucket_name = "synthetica-assets"
 
 [[env.production.kv_namespaces]]
 binding = "RATE_LIMIT_KV"
-id = "placeholder-rate-limit-kv-id"
+id = "720f29277749421dbd3142114202b868"
